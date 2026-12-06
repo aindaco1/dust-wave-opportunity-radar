@@ -48,7 +48,7 @@ describe("shared discovery evidence policy", () => {
     expect(enforceClassificationPolicy(classification({ ...call(), dueDate: null, tags: ["Rolling", "Pay-to-Play"] }), 0.82, context).decision).toBe("notion");
     expect(enforceClassificationPolicy(classification({ ...call(), confidence: 0.5 }), 0.82, context).decision).toBe("digest");
     expect(enforceClassificationPolicy(classification({ ...call(), eligibleStates: ["Illinois"], explicitlyExcludedStates: ["New Mexico", "Pennsylvania"] }), 0.82, context).decision).toBe("notion");
-    expect(enforceClassificationPolicy(classification({ ...call(), explicitlyExcludedStates: ["New Mexico", "Illinois", "Pennsylvania"] }), 0.82, context).decision).toBe("ignore");
+    expect(enforceClassificationPolicy(classification({ ...call(), eligibleStates: [], explicitlyExcludedStates: ["New Mexico", "Illinois", "Pennsylvania"] }), 0.82, context).decision).toBe("ignore");
     expect(enforceClassificationPolicy(classification({ ...call(), decision: "digest", digestCategory: "Jobs & Commissions" }), 0.82, context).digestCategory).toBe("Jobs & Commissions");
     expect(enforceClassificationPolicy(classification({ ...call(), decision: "ignore" }), 0.82, context).decision).toBe("ignore");
   });
