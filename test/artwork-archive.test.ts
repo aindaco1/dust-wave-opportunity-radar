@@ -6,7 +6,7 @@ import { parseStoredMessage } from "../src/email/parse";
 import { getMessage } from "../src/storage/database";
 import { env as baseEnv, runtimeConfig } from "./support/fixtures";
 import { createTestDatabase, type TestDatabase } from "./support/d1";
-import { browserResponse, entryHtml, guideHtml } from "./support/artwork-archive";
+import { browserResponse, entryHtml, guideHtml, numberedGuide } from "./support/artwork-archive";
 import * as notion from "../src/notion/client";
 import * as zoho from "../src/ingest/zoho";
 
@@ -38,6 +38,39 @@ function network(env: Env, html: () => string = guideHtml) {
 }
 
 describe("Artwork Archive source integration", () => {
+  it("checks and imports the entire numbered guide, including ambiguity across pages", async () => {
+    const { env, database, bucket } = setup();
+    const sharedLink = "https://example.org/application";
+    const firstCard = entryHtml("Film Call 1", sharedLink);
+    const rendered = (page: number) => numberedGuide(page, [1, 2, 3],
+      page === 2 ? firstCard + entryHtml("Film Call 2", "https://example.org/second") : entryHtml(`Film Call ${page}`, sharedLink));
+    const browser = vi.fn(async (_action: string, options: { url: string }) => {
+      const page = Number(new URL(options.url).searchParams.get("page") || 1);
+      return browserResponse(rendered(page), { finalUrl: options.url });
+    });
+    env.BROWSER = { quickAction: browser } as unknown as BrowserRun;
+    expect(await inspectArtworkArchiveConnection(env, config())).toMatchObject({ matchingEntries: 3, skipped: false });
+    expect(browser.mock.calls.map(([, options]) => new URL(options.url).searchParams.get("page"))).toEqual([null, "2", "3"]);
+    expect(bucket.put).not.toHaveBeenCalled();
+    expect(await syncArtworkArchive(env, config(), at)).toMatchObject({ ingested: 3, failed: 0, unresolved: 2 });
+    expect(database.sqlite.prepare("SELECT count(*) AS n FROM source_documents").get()).toEqual({ n: 1 });
+    expect(await syncArtworkArchive(env, config(), at)).toMatchObject({ ingested: 0, unchanged: 3 });
+  });
+
+  it("preserves pending work without importing a partial guide when later navigation disappears", async () => {
+    const { env, database, bucket } = setup();
+    const browser = network(env);
+    const respond = () => browser
+      .mockResolvedValueOnce(browserResponse(numberedGuide(1, [1, 2, 3])))
+      .mockResolvedValueOnce(browserResponse(numberedGuide(2, [1, 2]), { finalUrl: ARTWORK_ARCHIVE_GUIDE + "&page=2" }));
+    respond();
+    await expect(inspectArtworkArchiveConnection(env, config())).rejects.toThrow("artwork_archive_page_gap");
+    respond();
+    expect(await syncArtworkArchive(env, config(), at)).toMatchObject({ failed: 1, ingested: 0, extracted: 0 });
+    expect(database.sqlite.prepare("SELECT pending, next_entry FROM source_documents").get()).toEqual({ pending: 1, next_entry: 0 });
+    expect(bucket.put).not.toHaveBeenCalled();
+  });
+
   it("reports challenge diagnostics in the read-only integration check and keeps HTTP 502", async () => {
     const { env, database, bucket } = setup();
     vi.spyOn(notion, "inspectNotionSchema").mockResolvedValue({ dataSourceId: "test-source", properties: [] });

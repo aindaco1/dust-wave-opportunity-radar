@@ -75,7 +75,7 @@ export function parseRoundupFeed(xml: string, options: {
   return { roundups, invalid };
 }
 
-export function roundupDom(html: string, source = "roundup") {
+export function roundupDom(html: string, source = "roundup", keepNavigation = false) {
   if (html.length > 1_500_000) throw new Error(`${source}_html_size_limit`);
   const document = parseDocument(html);
   const queue = document.children.map((node) => ({ node, depth: 0 }));
@@ -85,7 +85,7 @@ export function roundupDom(html: string, source = "roundup") {
     if (++count > 20_000 || depth > 64) throw new Error(`${source}_html_structure_limit`);
     if ("children" in node) queue.push(...node.children.map((child) => ({ node: child, depth: depth + 1 })));
   }
-  for (const node of DomUtils.findAll((node) => ["script", "style", "nav", "footer", "aside"].includes(node.name), document)) {
+  for (const node of DomUtils.findAll((node) => ["script", "style", "footer", "aside"].includes(node.name) || (!keepNavigation && node.name === "nav"), document)) {
     DomUtils.removeElement(node);
   }
   return document;
