@@ -62,6 +62,14 @@ describe("Artwork Archive hosted browser transport", () => {
   ])("fails closed on unverified status, scope, or redirect history: %j", async (meta) => {
     await expect(fetchArtworkArchiveGuide(setup(browserResponse(guideHtml(), meta)).env)).rejects.toThrow("artwork_archive_unverified_response");
   });
+  it("requires the requested page throughout navigation", async () => {
+    const second = ARTWORK_ARCHIVE_GUIDE + "&page=2";
+    await expect(fetchArtworkArchiveGuide(setup().env, 2)).rejects.toThrow("artwork_archive_unverified_response");
+    const { env } = setup(browserResponse(guideHtml(), { finalUrl: second, redirectChain: [{
+      url: second, status: 302, headers: { location: ARTWORK_ARCHIVE_GUIDE }
+    }] }));
+    await expect(fetchArtworkArchiveGuide(env, 2)).rejects.toThrow("artwork_archive_unverified_response");
+  });
   it("accepts verified canonical redirects that retain the same filter", async () => {
     const { env } = setup(browserResponse(guideHtml(), { redirectChain: [{
       url: ARTWORK_ARCHIVE_GUIDE.replace("www.", ""), status: 301, headers: { location: ARTWORK_ARCHIVE_GUIDE }

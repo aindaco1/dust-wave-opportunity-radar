@@ -5,17 +5,18 @@ import {
 } from "../storage/source-documents";
 import { sha256Hex } from "../util/crypto";
 import { ingestPublicSnapshot } from "./public-snapshot";
-import { fetchPublicText, type PublicTextResponse } from "./public-fetch";
+import { fetchPublicText } from "./public-fetch";
 import type { Roundup, RoundupEntry } from "./roundup-parser";
 
-export interface PublicDocumentSource {
+export interface PublicSnapshotSource {
   id: Extract<MessageSource, "colossal" | "hyperallergic" | "artwork_archive">;
   label: string;
   senderEmail: string;
+  normalizeText?(text: string): string;
+}
+export interface PublicDocumentSource extends PublicSnapshotSource {
   documentUrl(value: string): string | null;
   parseEntries(html: string): RoundupEntry[];
-  normalizeText?(text: string): string;
-  fetchDocument?(env: Env): Promise<PublicTextResponse>;
 }
 export interface PublicDocumentSyncCounts {
   extracted: number;
@@ -43,7 +44,7 @@ export async function syncPublicDocument(
     catch { html = undefined; }
   }
   if (!entries) {
-    const response = source.fetchDocument ? await source.fetchDocument(env) : await fetchPublicText(document.url, {
+    const response = await fetchPublicText(document.url, {
       contentTypes: HTML_TYPES,
       etag: !document.pending && !document.needs_restore ? document.etag ?? undefined : undefined,
       lastModified: !document.pending && !document.needs_restore ? document.last_modified ?? undefined : undefined
@@ -58,7 +59,15 @@ export async function syncPublicDocument(
     entries = source.parseEntries(html);
     validators = { etag: response.etag, last_modified: response.lastModified };
   }
-  const hash = await sha256Hex(html!);
+  return syncDocumentEntries(source, env, document, { entries, hash: await sha256Hex(html!), validators }, runAt, budget, result);
+}
+
+export async function syncDocumentEntries(
+  source: PublicSnapshotSource, env: Env, document: SourceDocument,
+  snapshot: { entries: RoundupEntry[]; hash: string; validators?: HttpValidators }, runAt: Date,
+  budget: number, result: PublicDocumentSyncCounts
+): Promise<{ processed: number }> {
+  const { entries, hash, validators } = snapshot;
   // Persist unfinished work before the first entry write. A failed safety check or
   // interrupted import must force a fresh body even if the server next returns 304.
   await env.DB.prepare("UPDATE source_documents SET pending = 1 WHERE id = ?").bind(document.id).run();
@@ -92,7 +101,7 @@ export async function syncPublicDocument(
   return { processed: next - start };
 }
 
-async function ingestEntry(source: PublicDocumentSource, env: Env, entry: RoundupEntry, document: SourceDocument, runAt: Date) {
+async function ingestEntry(source: PublicSnapshotSource, env: Env, entry: RoundupEntry, document: SourceDocument, runAt: Date) {
   // Provenance and HTML layout never enter the snapshot identity: monthly repeats dedupe.
   const normalized = {
     title: entry.title.normalize("NFKC").toLowerCase(),

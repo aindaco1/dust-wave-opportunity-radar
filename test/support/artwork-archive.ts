@@ -34,3 +34,15 @@ export function guideHtml(entries = entryHtml()) {
     <h2>MORE COMING SOON: Our team is currently hard at work searching for opportunities in this region!</h2>
     ${entries}<footer>Get a free trial</footer></body></html>`;
 }
+
+/** Artwork Archive marks numbered links as "next" even when they point backwards. */
+export function numberedGuide(page: number, pages: number[], entries = entryHtml()) {
+  const url = (n: number) => n === 1 ? ARTWORK_ARCHIVE_GUIDE : ARTWORK_ARCHIVE_GUIDE + "&page=" + n;
+  const links = pages.map(n => n === page
+    ? `<li class="active"><a>${n}</a></li>`
+    : `<li><a rel="next" href="${url(n)}">${n}</a></li>`).join("");
+  const arrow = pages.includes(page + 1)
+    ? `<li><a rel="next" href="${url(page + 1)}"></a></li>`
+    : '<li class="disabled"><a></a></li>';
+  return guideHtml(entries).replace("</body>", `<ul class="pagination">${links}${arrow}</ul></body>`);
+}

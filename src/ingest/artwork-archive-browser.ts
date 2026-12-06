@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { readBoundedJson } from "../util/http";
-import { ARTWORK_ARCHIVE_GUIDE, artworkArchiveGuideUrl } from "./artwork-archive-parser";
+import { artworkArchivePageNumber, artworkArchivePageUrl } from "./artwork-archive-parser";
 import { PublicFetchError, type PublicTextResponse } from "./public-fetch";
 
 const headersSchema = z.record(z.string(), z.string());
@@ -15,12 +15,13 @@ const renderedGuideSchema = z.object({
   })
 });
 
-/** One fresh, Cloudflare-hosted render of the fixed guide; no cookies, credentials, or local browser. */
-export async function fetchArtworkArchiveGuide(env: Pick<Env, "BROWSER">): Promise<PublicTextResponse> {
+/** One fresh, Cloudflare-hosted render of the requested guide page; no cookies, credentials, or local browser. */
+export async function fetchArtworkArchiveGuide(env: Pick<Env, "BROWSER">, page = 1): Promise<PublicTextResponse> {
+  const url = artworkArchivePageUrl(page);
   let response: Response;
   try {
     response = await env.BROWSER.quickAction("content", {
-      url: ARTWORK_ARCHIVE_GUIDE,
+      url,
       gotoOptions: { waitUntil: "networkidle2", timeout: 30_000 },
       actionTimeout: 10_000,
       cacheTTL: 0,
@@ -53,11 +54,11 @@ export async function fetchArtworkArchiveGuide(env: Pick<Env, "BROWSER">): Promi
     throw new PublicFetchError(new Response(null, { status: meta.status, headers }));
   }
   const redirects = meta.redirectChain;
-  if (meta.status !== 200 || !artworkArchiveGuideUrl(meta.finalUrl) || (redirects && (
+  if (meta.status !== 200 || artworkArchivePageNumber(meta.finalUrl) !== page || (redirects && (
     redirects.length === 0 || redirects.length > 5 || redirects.some((hop) => {
       const location = hop.headers.location;
-      if (!artworkArchiveGuideUrl(hop.url) || hop.status < 300 || hop.status >= 400 || !location) return true;
-      try { return !artworkArchiveGuideUrl(new URL(location, hop.url).href); }
+      if (artworkArchivePageNumber(hop.url) !== page || hop.status < 300 || hop.status >= 400 || !location) return true;
+      try { return artworkArchivePageNumber(new URL(location, hop.url).href) !== page; }
       catch { return true; }
     })
   ))) throw new Error("artwork_archive_unverified_response");
