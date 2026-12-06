@@ -21,11 +21,23 @@ describe("classification policy", () => {
   it("rejects only when all three target states are explicitly excluded", () => {
     const result = enforceClassificationPolicy(
       baseClassification({
-        explicitlyExcludedStates: ["New Mexico", "Illinois", "Pennsylvania"]
+        eligibleStates: [], explicitlyExcludedStates: ["New Mexico", "Illinois", "Pennsylvania"]
       }),
       0.82
     );
     expect(result.decision).toBe("ignore");
+  });
+
+  it("ignores a possible call when every target state is explicitly excluded", () => {
+    const possibleCall = baseClassification({
+      decision: "digest", confidence: 0.7, digestCategory: "Possible Opportunities", eligibleStates: [],
+      explicitlyExcludedStates: ["New Mexico", "Illinois", "Pennsylvania"]
+    });
+    expect(enforceClassificationPolicy(possibleCall, 0.82)).toMatchObject({ decision: "ignore", digestCategory: null });
+    expect(enforceClassificationPolicy({ ...possibleCall, explicitlyExcludedStates: ["New Mexico", "Illinois"] }, 0.82))
+      .toMatchObject({ decision: "digest", digestCategory: "Possible Opportunities" });
+    expect(enforceClassificationPolicy({ ...possibleCall, digestCategory: "Industry News" }, 0.82))
+      .toMatchObject({ decision: "digest", digestCategory: "Industry News" });
   });
 
   it("keeps a call when at least one target state remains eligible", () => {
@@ -102,6 +114,52 @@ describe("Workers AI classification response parsing", () => {
 });
 
 describe("Workers AI execution", () => {
+  it("requests the supporting facts and rationale before the model chooses a route", async () => {
+    const run = vi.fn().mockResolvedValue(baseClassification());
+    await classifyMessage({ run } as unknown as Ai, runtimeConfig(), parsedMessage(), []);
+    const schema = run.mock.calls[0]![1].response_format.json_schema;
+    const fields = Object.keys(schema.properties);
+    for (const evidence of ["primaryUrl", "dueDate", "explicitlyExcludedStates", "isLoanOffer", "evidence", "rationale"]) {
+      expect(schema.required).toContain(evidence);
+      expect(fields.indexOf(evidence)).toBeLessThan(fields.indexOf("decision"));
+    }
+  });
+
+  it.each(["notion", "digest"] as const)("keeps an unsubstantiated all-states exclusion in review for %s", async (decision) => {
+    const run = vi.fn().mockResolvedValue({
+      ...baseClassification({ decision, digestCategory: "Possible Opportunities", eligibleStates: [],
+        explicitlyExcludedStates: ["New Mexico", "Illinois", "Pennsylvania"],
+        evidence: ["An arts residency is accepting proposals."] }),
+      applicantLocationEvidence: "Only California residents may apply."
+    });
+    const result = await classifyMessage({ run } as unknown as Ai, runtimeConfig(), parsedMessage({
+      text: "An arts residency is accepting proposals. Check the organizer for eligibility details."
+    }), []);
+    expect(result).toMatchObject({ decision: "digest", digestCategory: "Possible Opportunities", explicitlyExcludedStates: [] });
+  });
+
+  it("holds conflicting eligibility states for review even when the source quote matches", async () => {
+    const rule = "Artists living in Illinois can apply.";
+    const run = vi.fn().mockResolvedValue({ ...baseClassification({
+      eligibleStates: ["Illinois"], explicitlyExcludedStates: ["New Mexico", "Illinois", "Pennsylvania"]
+    }), applicantLocationEvidence: rule });
+    const result = await classifyMessage({ run } as unknown as Ai, runtimeConfig(), parsedMessage({ text: rule }), []);
+    expect(result).toMatchObject({ decision: "digest", digestCategory: "Possible Opportunities" });
+  });
+
+  it("uses an official page's quoted residency restriction to exclude a call", async () => {
+    const restriction = "Only California residents may apply.";
+    const run = vi.fn().mockResolvedValue({
+      ...baseClassification({ decision: "digest", digestCategory: "Possible Opportunities", eligibleStates: [],
+        explicitlyExcludedStates: ["New Mexico", "Illinois", "Pennsylvania"] }),
+      applicantLocationEvidence: restriction
+    });
+    const result = await classifyMessage({ run } as unknown as Ai, runtimeConfig(), parsedMessage(), [{
+      requestedUrl: "https://example.org/rules", finalUrl: "https://example.org/rules", title: "Rules", text: restriction
+    }]);
+    expect(result).toMatchObject({ decision: "ignore", digestCategory: null });
+  });
+
   it.each(["notion", "digest", "ignore"] as const)("excludes a recognized loan offer despite a low-confidence %s decision", async (decision) => {
     const run = vi.fn().mockResolvedValue({ ...baseClassification({
       decision, confidence: 0.4, title: "Stripe Capital financing offer", digestCategory: "Possible Opportunities"
