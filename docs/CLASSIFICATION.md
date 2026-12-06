@@ -71,7 +71,7 @@ The target states are New Mexico, Illinois, and Pennsylvania.
 - Organizer or event location is not itself an applicant restriction.
 - Reject a qualifying call only when the evidence explicitly excludes applicants from all three target states.
 
-Unknown geography is not the same as exclusion.
+The primary classifier reports applicant residency separately from its proposed destination. Radar checks that the residency quote appears in the subject, body, an attachment or a fetched page before using the reported exclusions. A call proposed for Notion or for the Possible Opportunities digest is ignored when all three target states are explicitly excluded. An unsupported total exclusion or conflicting eligibility fields sends the call to human review.
 
 ## Evidence and safety
 
@@ -81,7 +81,7 @@ The model has no Notion, email, storage, secret, or general tool access. Determi
 
 ## Primary and recovery passes
 
-The primary pass uses the pinned Workers AI model and a generated JSON Schema for the complete `Classification` object. A malformed, empty, nested, or schema-invalid result does not get partially accepted.
+The primary pass uses the pinned Workers AI model and a generated JSON Schema for the complete `Classification` object. It requests source facts and a rationale before the destination and confidence. A documented open call can qualify with an unknown award amount, a rolling deadline or no stated residency restriction. A possible call with a gap in the evidence required for publication goes to human review. Malformed or schema-invalid responses enter recovery.
 
 If the primary pass fails, or returns `ignore` with confidence below the configured threshold, the existing smaller recovery prompt requests only a safe triage object. A confident irrelevant/transactional decision does not incur another call:
 
