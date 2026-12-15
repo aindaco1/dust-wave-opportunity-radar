@@ -5,7 +5,7 @@ const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.
   allowScripts: Record<string, boolean>;
 };
 const lock = JSON.parse(readFileSync(new URL("../package-lock.json", import.meta.url), "utf8")) as {
-  packages: Record<string, { version: string }>;
+  packages: Record<string, { version: string; dependencies?: Record<string, string> }>;
 };
 
 describe("locked toolchain compatibility", () => {
@@ -30,6 +30,13 @@ describe("locked toolchain compatibility", () => {
       .filter(([key, allowed]) => allowed && (key === name || key.startsWith(`${name}@`)))
       .map(([name]) => name);
     expect(allowedInstallers).toEqual([`${name}@${dependency!.version}`]);
+  });
+
+  it("respects the Undici version pinned by Wrangler", () => {
+    const wrangler = lock.packages["node_modules/wrangler"];
+    const undici = lock.packages["node_modules/wrangler/node_modules/undici"] ?? lock.packages["node_modules/undici"];
+    expect(wrangler?.dependencies?.undici).toBeDefined();
+    expect(undici?.version).toBe(wrangler!.dependencies!.undici);
   });
 
   it("keeps the Vitest runner and coverage provider on the same version", () => {
