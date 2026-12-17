@@ -23,7 +23,7 @@ export const corpus = z.object({
   policy: z.object({ minimumMargin: z.number().min(0).max(1), models: z.array(z.string()).min(1) }),
   cases: z.array(radarCaseSchema).min(1).max(16)
 }).parse(corpusJson);
-export const platformCommit = "816da7b52ed346025f5bbe3a7a420e9ad7c4a815";
+export const platformCommit = "1052735303650a97137dfba6f9d95376f1a56f27";
 const evaluationConfig = loadRuntimeConfig(parseWranglerConfig(
   readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8")
 ).vars as Env);

@@ -8,10 +8,9 @@ decisions, missed calls, eligibility/deadline errors, and unsupported or missing
 details. It uses only sixteen committed fictional cases. There is no production
 mail reader, arbitrary file input, Notion writer or scheduled job in the evaluator.
 
-The implementation reuses `@dustwave/test-core/jev` 0.3.0 at Platform commit
-`816da7b52ed346025f5bbe3a7a420e9ad7c4a815`. The previous pin was
-`8609b10348da42f20e51b5a9048e074a3a3ae5e2`; Worker Core remains 0.15.0 and
-Digest Core remains 0.1.0, with their runtime source unchanged between these pins.
+The implementation reuses `@dustwave/test-core/jev` 0.9.0 at Platform commit
+`1052735303650a97137dfba6f9d95376f1a56f27`. The shared judge compares decimal margins inclusively.
+Worker Core is 0.23.0 and Digest Core remains 0.1.0.
 Radar owns the [fixtures](../test/fixtures/jev-radar.json),
 [evaluation adapter](../scripts/jev-evaluation.ts), and
 [Cloudflare classifier transport](../scripts/jev-cloudflare.ts). Platform owns
