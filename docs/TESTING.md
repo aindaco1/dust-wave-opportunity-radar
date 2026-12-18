@@ -30,9 +30,9 @@ credentials or source mail. Both `npm run check` and the required CI job run it;
 findings fail. Missing or contradictory evidence fails as incomplete, never as a
 clean audit. Exit codes are 0 for passed, 1 for findings and 2 for incomplete.
 
-The adapter reuses `@dustwave/release-core/dependency-audit` 0.4.0 at the existing
-Platform commit `816da7b52ed346025f5bbe3a7a420e9ad7c4a815`. No Platform source or
-pointer changes are needed. Radar owns the full-dependency scope and moderate
+The adapter reuses `@dustwave/release-core/dependency-audit` 0.7.2 at
+Platform commit `1052735303650a97137dfba6f9d95376f1a56f27`.
+Radar owns the full-dependency scope and moderate
 threshold; the shared helper owns report validation and bounded retries. Each
 process has a 45-second deadline; only transient failures retry, at most three
 attempts with 5/10-second backoff. Installer scripts are disabled for audit.
