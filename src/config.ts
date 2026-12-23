@@ -55,6 +55,7 @@ export function sourceLabel(source: MessageSource, mailbox: string): string {
   if (source === "zoho") return `Zoho · ${mailbox}`;
   if (source === "colossal") return `Colossal · ${mailbox}`;
   if (source === "hyperallergic") return `Hyperallergic · ${mailbox}`;
+  if (source === "humanities") return `Humanities · ${mailbox}`;
   if (source === "artwork_archive") return `Artwork Archive · ${mailbox}`;
   return `Creative West · ${mailbox}`;
 }

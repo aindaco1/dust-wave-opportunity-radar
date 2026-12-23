@@ -3,6 +3,7 @@ import { buildManualReviewClassification, classifyMessage } from "../ai/classify
 import { loadRuntimeConfig } from "../config";
 import { renderOpportunityDigest, sendOpportunityDigest } from "../email/digest";
 import { parseStoredMessage } from "../email/parse";
+import { syncHumanities } from "../ingest/humanities";
 import { syncColossal } from "../ingest/colossal";
 import { syncArtworkArchive } from "../ingest/artwork-archive";
 import { syncHyperallergic } from "../ingest/hyperallergic";
@@ -101,6 +102,11 @@ export class OpportunityBatchWorkflow extends WorkflowEntrypoint<Env, BatchParam
         { retries: { limit: 3, delay: "10 seconds", backoff: "exponential" }, timeout: "10 minutes" },
         async () => syncArtworkArchive(this.env, config, new Date(event.payload.scheduledFor))
       );
+
+      if (String(this.env.HUMANITIES_ENABLED) === "true") {
+        await step.do("check humanities calls", { timeout: "2 minutes" },
+          async () => syncHumanities(this.env, new Date(event.payload.scheduledFor)));
+      }
 
       if (config.notionEnabled) {
         await step.do(

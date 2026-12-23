@@ -55,7 +55,7 @@ async function seedMessage(db: D1Database, overrides: Partial<Parameters<typeof 
 describe("D1 migrations", () => {
   it("applies every migration and seeds safe feature flags", () => {
     const { sqlite } = database();
-    expect(sqlite.prepare("SELECT value FROM app_config WHERE key = 'schema_version'").get()).toEqual({ value: "8" });
+    expect(sqlite.prepare("SELECT value FROM app_config WHERE key = 'schema_version'").get()).toEqual({ value: "10" });
     expect(sqlite.prepare("SELECT value FROM app_config WHERE key = 'notion_publish_enabled'").get()).toEqual({ value: "false" });
     expect(sqlite.prepare("SELECT value FROM app_config WHERE key = 'creative_west_sync_enabled'").get()).toEqual({ value: "false" });
     expect(sqlite.prepare("PRAGMA table_info(opportunities)").all()).toContainEqual(expect.objectContaining({ name: "managed_markdown" }));
@@ -176,7 +176,7 @@ describe("Artwork Archive migration", () => {
     expect(testDb.sqlite.prepare("SELECT message_id FROM source_document_messages").get()).toEqual({ message_id: "before" });
     expect(testDb.sqlite.prepare("SELECT message_id FROM digest_items").get()).toEqual({ message_id: "before" });
     expect(testDb.sqlite.prepare("SELECT etag FROM source_http_cache").get()).toEqual({ etag: "synthetic-validator" });
-    expect(testDb.sqlite.prepare("SELECT value FROM app_config WHERE key = 'schema_version'").get()).toEqual({ value: "8" });
+    expect(testDb.sqlite.prepare("SELECT value FROM app_config WHERE key = 'schema_version'").get()).toEqual({ value: "10" });
     await seedMessage(testDb.db, { source: "artwork_archive" });
     expect(testDb.sqlite.prepare("SELECT source FROM messages WHERE id = 'message-1'").get()).toEqual({ source: "artwork_archive" });
     expect(testDb.sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);

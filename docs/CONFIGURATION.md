@@ -108,3 +108,7 @@ for provisioning, rotation, the offline command, and the hosted-CI boundary.
 4. Confirm Email Sending allowlists and external-resource IDs before deployment.
 5. Treat enabling a source, changing retention, or changing the AI threshold as a production behavior change requiring an explicit deployment.
 6. Treat `npm run deploy:email-routing` as a separate privileged production action; routine deployment must not require Email Routing access.
+
+## Humanities
+
+Apply migration 0010 before deploying the [humanities watch](HUMANITIES.md). Set `HUMANITIES_ENABLED` to `false` to stop new checks without deleting queued items or rolling back the additive source constraint.

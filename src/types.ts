@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const sourceSchema = z.enum(["hey", "zoho", "creative_west", "colossal", "hyperallergic", "artwork_archive"]);
+export const sourceSchema = z.enum(["hey", "zoho", "creative_west", "colossal", "hyperallergic", "artwork_archive", "humanities"]);
 export type MessageSource = z.infer<typeof sourceSchema>;
 
 export const messageStatusSchema = z.enum([
