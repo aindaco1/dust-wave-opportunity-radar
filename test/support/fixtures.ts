@@ -109,6 +109,7 @@ export function env(overrides: Record<string, unknown> = {}): Env {
     CREATIVE_WEST_ENABLED: "true",
     COLOSSAL_ENABLED: "false",
     HYPERALLERGIC_ENABLED: "false",
+    HUMANITIES_ENABLED: "false",
     ARTWORK_ARCHIVE_ENABLED: "false",
     ZOHO_ACCOUNT_EMAIL: "alonso@dustwave.xyz",
     ZOHO_DATACENTER: "us",

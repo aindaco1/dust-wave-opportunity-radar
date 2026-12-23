@@ -136,3 +136,7 @@ The digest HTML shell and display formatting use `@dustwave/digest-core` 0.1.0, 
 Rollback is independent: restore the prior local digest adapter and remove the package/gitlink adoption together; no database or email-routing change is involved.
 
 The [reuse migration](platform-reuse-2026-09-14.md) also adopts Worker Core response/crypto entries and optional Test Core documentation/SQLite mechanics. Source selection, documentation discovery, schema migrations and all deployment authority remain here.
+
+## Humanities
+
+The [humanities watch](HUMANITIES.md) scans official program pages before classifying queued items. Historical recipient research stays separate.
