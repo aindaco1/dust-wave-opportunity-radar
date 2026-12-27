@@ -55,3 +55,7 @@ Run `npm run docs:check` after changing Markdown. It verifies required current d
 - [Platform reuse migration](platform-reuse-2026-09-14.md): source candidate, characterization, validation limits and independent rollback.
 
 - [Platform reuse batch 2](platform-reuse-batch2-2026-09-14.md): shared primitives, characterization and independent rollback.
+
+## Private preview
+
+[Flowplan write preview](FLOWPLAN.md) covers local proposal rehearsal without publishing.

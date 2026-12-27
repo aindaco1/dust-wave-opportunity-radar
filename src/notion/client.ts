@@ -1,10 +1,16 @@
 import type { RuntimeConfig } from "../config";
 import { classificationSchema, type Classification, type MessageRecord } from "../types";
-import { canonicalizeUrl } from "../email/parse";
+import {
+  buildOpportunityMarkdown, meaningfulOpportunityTitleTokens, opportunityAutomationKey,
+  opportunityTitlesLikelySame, sourceName, websiteVariants, normalizeMarkdownForComparison
+} from "../opportunity";
+export {
+  buildOpportunityMarkdown, meaningfulOpportunityTitleTokens, opportunityAutomationKey,
+  opportunityTitlesLikelySame, websiteVariants as notionWebsiteVariants
+} from "../opportunity";
 import { markNotionReviewGroupReconciled, saveClassification, upsertOpportunity } from "../storage/database";
 import { sha256Hex } from "../util/crypto";
 import { notionRequest, NotionResponseError } from "@dustwave/worker-core/notion";
-import { normalizeOpportunityMarkdown } from "../opportunity-markdown";
 
 const NOTION_VERSION = "2026-03-11";
 const LEGACY_MANAGED_START = "**Opportunity Radar managed section — do not edit below this line**";
@@ -207,12 +213,6 @@ export async function publishOpportunity(
   };
 }
 
-export async function opportunityAutomationKey(classification: Classification): Promise<string> {
-  return sha256Hex(
-    classification.primaryUrl ?? `${classification.organization ?? ""}|${classification.title.toLowerCase()}`
-  );
-}
-
 export async function inspectNotionReviewQueue(
   env: Env,
   config: RuntimeConfig
@@ -338,7 +338,7 @@ async function findExistingPages(
   const or: Record<string, unknown>[] = [
     { property: "Automation Key", rich_text: { equals: automationKey } }
   ];
-  for (const website of notionWebsiteVariants(classification.primaryUrl)) {
+  for (const website of websiteVariants(classification.primaryUrl)) {
     or.push({ property: "Website", rich_text: { equals: website } });
   }
   or.push({ property: "Name", title: { equals: classification.title } });
@@ -362,7 +362,7 @@ async function findExistingPages(
     const website = notionPropertyText(page, "Website");
     const title = notionPropertyText(page, "Name");
     return key === automationKey
-      || notionWebsiteVariants(website).some((variant) => notionWebsiteVariants(classification.primaryUrl).includes(variant))
+      || websiteVariants(website).some((variant) => websiteVariants(classification.primaryUrl).includes(variant))
       || opportunityTitlesLikelySame(title, classification.title);
   });
   const sorted = acceptable.sort((left, right) => (left.created_time ?? "").localeCompare(right.created_time ?? ""));
@@ -374,47 +374,6 @@ async function findExistingPages(
   })));
   const canonical = ownership.find((candidate) => !candidate.automated)?.page ?? oldest;
   return { canonical, duplicates: sorted.filter((page) => page.id !== canonical.id) };
-}
-
-const TITLE_NOISE = new Set([
-  "a", "an", "and", "application", "applications", "apply", "call", "calls", "for", "of", "open",
-  "deadline", "deadlines", "entries", "entry", "opportunity", "program", "programme", "register",
-  "registration", "submission", "submissions", "submit", "submitting", "the", "to"
-]);
-
-export function meaningfulOpportunityTitleTokens(value: string): string[] {
-  return [...new Set(
-    value
-      .normalize("NFKD")
-      .toLowerCase()
-      .replace(/[\u0300-\u036f]/g, "")
-      .split(/[^a-z0-9]+/)
-      .filter((token) =>
-        token.length > 1
-        && !/^\d{4}$/.test(token)
-        && !/^\d+(?:st|nd|rd|th)$/.test(token)
-        && !TITLE_NOISE.has(token)
-      )
-  )];
-}
-
-export function opportunityTitlesLikelySame(left: string, right: string): boolean {
-  const leftYears = titleYears(left);
-  const rightYears = titleYears(right);
-  if (leftYears.length && rightYears.length && !leftYears.some((year) => rightYears.includes(year))) return false;
-  const leftTokens = meaningfulOpportunityTitleTokens(left);
-  const rightTokens = meaningfulOpportunityTitleTokens(right);
-  if (leftTokens.length < 2 || rightTokens.length < 2) return false;
-  const rightSet = new Set(rightTokens);
-  const intersection = leftTokens.filter((token) => rightSet.has(token)).length;
-  const shorter = Math.min(leftTokens.length, rightTokens.length);
-  const union = new Set([...leftTokens, ...rightTokens]).size;
-  if (shorter === 2) return intersection === 2 && union === 2;
-  return intersection === shorter || (intersection >= 3 && intersection / union >= 0.75);
-}
-
-function titleYears(value: string): string[] {
-  return [...new Set(value.match(/\b(?:19|20)\d{2}\b/g) ?? [])];
 }
 
 function fuzzyTitleFilters(title: string): Record<string, unknown>[] {
@@ -466,23 +425,6 @@ function notionPropertyText(page: NotionPage, propertyName: string): string {
   } | undefined;
   const fragments = property?.title ?? property?.rich_text ?? [];
   return fragments.map((fragment) => fragment.plain_text ?? "").join("").trim();
-}
-
-export function notionWebsiteVariants(value: string | null): string[] {
-  if (!value) return [];
-  const canonical = canonicalizeUrl(value);
-  if (!canonical) return [];
-  const url = new URL(canonical);
-  const variants = new Set<string>([canonical]);
-  if (!url.hostname.startsWith("www.")) {
-    const withWww = new URL(url);
-    withWww.hostname = `www.${url.hostname}`;
-    variants.add(withWww.toString());
-  }
-  for (const variant of [...variants]) {
-    if (variant.endsWith("/")) variants.add(variant.slice(0, -1));
-  }
-  return [...variants];
 }
 
 async function updateManagedContent(
@@ -643,15 +585,6 @@ async function publicNotionReviewInspection(
   };
 }
 
-function normalizeMarkdownForComparison(markdown: string): string {
-  return markdown
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/\r\n?/g, "\n")
-    .replace(/[ \t]+/g, " ")
-    .replace(/\n+/g, "\n")
-    .trim();
-}
-
 async function replaceNotionMarkdown(env: Env, pageId: string, markdown: string): Promise<void> {
   await notionJson(env.NOTION_TOKEN, `/pages/${pageId}/markdown`, {
     method: "PATCH",
@@ -683,7 +616,7 @@ function buildProperties(
         : null
     },
     "Automation Key": { rich_text: [{ text: { content: automationKey } }] },
-    Source: { select: { name: notionSourceName(message.source) } },
+    Source: { select: { name: sourceName(message.source) } },
     "Last Checked": { date: { start: checkedAt } }
   };
   return properties;
@@ -698,34 +631,6 @@ async function updateNotionPageProperties(
     method: "PATCH",
     body: JSON.stringify({ properties })
   });
-}
-
-function notionSourceName(source: MessageRecord["source"]): string {
-  if (source === "hey") return "HEY";
-  if (source === "zoho") return "Zoho";
-  if (source === "colossal") return "Colossal";
-  if (source === "hyperallergic") return "Hyperallergic";
-  if (source === "humanities") return "Humanities";
-  if (source === "artwork_archive") return "Artwork Archive";
-  return "Creative West";
-}
-
-export function buildOpportunityMarkdown(classification: Classification): string {
-  const applicationLine = classification.applicationUrl
-    ? `- [Apply or submit here](${classification.applicationUrl})`
-    : "- Use the official opportunity page linked above.";
-  return `${normalizeOpportunityMarkdown(classification.bodyMarkdown)}
-
-## Key dates and application
-
-- Current deadline: ${classification.dueDate ?? "Rolling or not stated"}
-- Application opens: ${classification.applicationOpenStart ?? "Not stated"}
-- Application closes: ${classification.applicationOpenEnd ?? classification.dueDate ?? "Not stated"}
-${applicationLine}
-
-## Classification evidence
-
-${classification.evidence.map((item) => `- ${item}`).join("\n") || "- No short evidence excerpt returned."}`.trim();
 }
 
 function extractLegacyManagedBlock(markdown: string): string | null {

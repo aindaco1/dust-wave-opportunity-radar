@@ -91,3 +91,7 @@ Migration `0009_add_newsletter.sql` was applied for a superseded prototype and r
 ## Oversized Zoho recovery metadata
 
 Original-message retrieval remains capped at 25 MiB. On a declared or streamed size overflow, the adapter retrieves the bounded content endpoint and stores body-only MIME with service-owned R2 custom metadata `ingestionWarning: zoho_original_too_large`. Parsing carries that flag into the protected parsed payload; it forces an explicit human-review digest. Attachments and the full original remain in Zoho. Empty or failed body recovery remains a retryable ingestion failure and retains the checkpoint. Successful storage/upsert advances the checkpoint using the existing source identity. Retention is unchanged; no new D1 schema is required.
+
+## Destination history for the Flowplan preview
+
+Migration 0011 adds an empty `opportunity_destinations` table for stable entity IDs, destination record identity, management state, version, baseline hash and managed Markdown. It does not backfill or modify existing Notion IDs, workflow status or digest receipts. Each entity has at most one record per provider. A managed Flowplan record requires an independent baseline and version. The [preview](FLOWPLAN.md) needs no production migration.
