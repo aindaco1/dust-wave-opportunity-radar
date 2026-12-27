@@ -6,6 +6,7 @@
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
   "preview_urls": false,
+  "workflows": [{"binding": "REHEARSAL", "name": "opportunities-radar-rehearsal", "class_name": "ScheduledRehearsal"}],
   "d1_databases": [{"binding":"DB","database_name":"dustwave-opportunity-radar","database_id":"8b8979b8-54b3-410f-b948-0b647456727e"}],
-  "vars": {"TIMEZONE":"America/Denver","AI_CONFIDENCE_THRESHOLD":"0.82"}
+  "vars": {"TIMEZONE":"America/Denver","BATCH_HOURS":"7,19","AI_CONFIDENCE_THRESHOLD":"0.82"}
 }
