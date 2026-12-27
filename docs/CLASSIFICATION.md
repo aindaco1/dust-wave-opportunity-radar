@@ -25,7 +25,7 @@ Colossal, Hyperallergic, and Artwork Archive candidates also carry trusted disco
 
 ### Opportunity titles
 
-Use the official program name, capitalization, subtitle and edition year. Fresh classifications and Flowplan replays remove leading “Just Announced:”, “Justification for Notion:” and “PUB:” labels before matching. For an undated generic open call, a single uppercase “ABC PRESENTS: FILM NIGHTS” series name in both the description and summary takes precedence. Ambiguous evidence leaves the headline in place. These rules leave the URL identity and stored source evidence intact.
+Use the official program name, capitalization, subtitle and edition year. Fresh classifications and Flowplan replays remove leading “Just Announced:”, “Just in:”, “Justification for Notion:” and “PUB:” labels before matching. Remove a leading “Evaluate” or “Possibility of” only when the rest names a call and includes a year, a leading ordinal or an explicit exhibition subtitle. For an undated generic open call, a single uppercase “ABC PRESENTS: FILM NIGHTS” series name in both the description and summary takes precedence. Ambiguous evidence leaves the headline in place. These rules leave the URL identity and stored source evidence intact.
 
 ### Send to the human-review digest
 
