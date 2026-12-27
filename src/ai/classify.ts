@@ -331,6 +331,25 @@ function unwrapAiValue(value: unknown, depth = 0): unknown {
   return record;
 }
 
+// Shared by fresh classifications and Flowplan's replay of saved candidates.
+function opportunityTitle({ title, summary, bodyMarkdown }: Classification): string {
+  const headline = title.trim().replace(/^(?:(?:just announced|just in|justification for notion|pub)\s*:\s*)+/i, "");
+  if (!headline) return title;
+  // Unpunctuated phrases can be genuine titles. Require a named call
+  // with an edition marker or an explicit exhibition subtitle.
+  const candidate = headline.replace(/^(?:evaluate|possibility of)\s+/i, "");
+  const clean = /\b(?:exhibition|residency|award|grant|prize|festival|competition|fellowship)\b/i.test(candidate) &&
+    /(?:^\d+(?:st|nd|rd|th)\b|\b(?:19|20)\d{2}\b|:\s+(?:an?\s+)?exhibition\b)/i.test(candidate)
+    ? candidate : headline;
+  // Preserve real subtitles, years and capitalization. A generic submission
+  // headline can yield to one explicit series name shared by both fields.
+  if (!/\bopen call for\b/i.test(clean) || /\bpresents:|\b(?:19|20)\d{2}\b/i.test(clean)) return clean;
+  const series = /\b[A-Z][A-Z0-9]{1,11} PRESENTS: [A-Z0-9][A-Z0-9 &'’-]{1,200}(?= (?:series|showcases?)\b)/g;
+  const names = new Set(bodyMarkdown.match(series));
+  const [name] = names;
+  return names.size === 1 && name && summary.includes(name) ? name : clean;
+}
+
 export function enforceClassificationPolicy(
   value: Classification, confidenceThreshold: number, discovery?: DiscoveryContext, pages: EnrichedPage[] = [], asOfDate?: string
 ): Classification {
@@ -392,6 +411,7 @@ export function enforceClassificationPolicy(
   )];
   return {
     ...value,
+    title: value.decision === "notion" ? opportunityTitle(value) : value.title,
     tags: normalizedTags,
     primaryUrl: canonicalPrimary,
     applicationUrl: canonicalApplication
@@ -423,7 +443,7 @@ AUTO-PUBLISH STANDARD:
 - Evaluate whether applications remain open on the supplied batch date. Ignore confirmed closed calls; rolling calls can remain open without a due date. Prefer updated official deadlines over older discovery text.
 - Never invent dates, eligibility, organization, URLs, tags, or terms. Use null when unknown.
 - A rolling/open-ended opportunity may have dueDate null and should receive the Rolling tag.
-- The title should name the opportunity, not repeat the email subject mechanically.
+- Use the official call or series name as the title. Prefer the matching organizer or submission page over an email subject, teaser or generic open-call headline. Preserve branded subtitles, capitalization and edition years. Omit announcement prefixes, publication labels and internal reasoning such as "Evaluate" or "Possibility of".
 
 GEOGRAPHY:
 - The target states are ${TARGET_STATES.join(", ")}. Describe the source's actual applicant residency rule in the summary. Set applicantLocationEvidence to a short verbatim quote of the actual applicant residency rule, or null when none is given. Leave explicitlyExcludedStates empty when the source gives no rule. A venue address is not a residency restriction.

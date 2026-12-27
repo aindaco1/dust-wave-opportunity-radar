@@ -33,6 +33,16 @@ async function created() {
     websiteReview: false,
   };
 }
+it("cleans saved titles before matching and proposing a new record", async () => {
+  const row = await created();
+  const item = { ...fresh, classification: classification({ title: "Just Announced: " + row.name }) };
+  expect((await plan([other])([item]))[0]).toMatchObject({
+    action: "create", values: { name: row.name, automationKey: row.automationKey }
+  });
+  expect((await plan([row])([item]))[0]).toMatchObject({ action: "unchanged" });
+  expect((await plan([{ ...other, name: row.name }])([item]))[0]).toMatchObject({ action: "review" });
+});
+
 it("replays a lost response as one record, never a second create", async () => {
   const fetch = vi.fn(() => {
     throw Error("Network disabled");
