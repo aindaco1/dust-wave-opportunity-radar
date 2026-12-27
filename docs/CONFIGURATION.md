@@ -112,3 +112,7 @@ for provisioning, rotation, the offline command, and the hosted-CI boundary.
 ## Humanities
 
 Apply migration 0010 before deploying the [humanities watch](HUMANITIES.md). Set `HUMANITIES_ENABLED` to `false` to stop new checks without deleting queued items or rolling back the additive source constraint.
+
+### Flowplan
+
+The [private verification and scheduled cutover guide](FLOWPLAN.md) describes the isolated `REHEARSAL` binding, scope pins, secrets and optional `FLOWPLAN_PUBLISH` switch. Leave that switch absent on the legacy service and the verifier. The verifier has no publication or digest transport.

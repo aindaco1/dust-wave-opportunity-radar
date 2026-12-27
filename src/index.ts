@@ -17,7 +17,7 @@ import {
 } from "./notion/client";
 import { readBoundedJson } from "./util/http";
 import { timingSafeEqualText } from "./util/crypto";
-import { localBatchSlot, shouldStartBatch } from "./util/dates";
+import { batchSchedule } from "./util/dates";
 import { logError, logInfo } from "./util/log";
 export { OpportunityBatchWorkflow } from "./workflow/batch";
 
@@ -29,16 +29,13 @@ const worker = {
   async scheduled(controller: ScheduledController, env: Env): Promise<void> {
     const config = loadRuntimeConfig(env);
     const scheduledAt = new Date(controller.scheduledTime);
-    if (!shouldStartBatch(scheduledAt, config.timezone, config.batchHours)) {
+    const schedule = batchSchedule(scheduledAt, config.timezone, config.batchHours);
+    if (!schedule) {
       logInfo("scheduled_tick_skipped", { scheduledAt: scheduledAt.toISOString() });
       return;
     }
-    const slot = localBatchSlot(scheduledAt, config.timezone);
-    const instance = await env.BATCH_WORKFLOW.create({
-      id: `batch-${slot.key}`,
-      params: { scheduledFor: scheduledAt.toISOString(), trigger: "cron" }
-    });
-    logInfo("batch_workflow_started", { instanceId: instance.id, slot: slot.key });
+    const instance = await env.BATCH_WORKFLOW.create(schedule);
+    logInfo("batch_workflow_started", { instanceId: instance.id });
   },
 
   async fetch(request: Request, env: Env): Promise<Response> {

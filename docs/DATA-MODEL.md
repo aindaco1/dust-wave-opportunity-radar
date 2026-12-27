@@ -95,3 +95,5 @@ Original-message retrieval remains capped at 25 MiB. On a declared or streamed s
 ## Destination history for the Flowplan preview
 
 Migration 0011 adds an empty `opportunity_destinations` table for stable entity IDs, destination record identity, management state, version, baseline hash and managed Markdown. It does not backfill or modify existing Notion IDs, workflow status or digest receipts. Each entity has at most one record per provider. A managed Flowplan record requires an independent baseline and version. The [preview](FLOWPLAN.md) needs no production migration.
+
+The scheduled Flowplan path reuses the existing message enum and run counters. A `notion_review` status holds the classification before publication and on uncertainty. A `notion` status means the publication completed. For the Flowplan path only the provider-specific destination stores the resulting record ID. The legacy opportunities table and retry queue stay separate. Imported review hashes prove an unchanged projection only. They cannot authorize an edit.
