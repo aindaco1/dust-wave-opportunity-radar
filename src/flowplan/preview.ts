@@ -13,7 +13,7 @@ import {
 import { sha256Hex } from "../util/crypto";
 
 const date = z.union([z.iso.date(), z.iso.datetime({ offset: true })]).nullable();
-const rowSchema = z.object({
+export const rowSchema = z.object({
   id: z.uuid(),
   version: z.number().int().positive(),
   name: z.string().nullable(),
@@ -35,6 +35,7 @@ export interface Destination {
   mode: "managed" | "manual" | "review";
   version?: number;
   baseline?: string;
+  submittedMarkdownHash?: string;
   // May suppress a redundant proposal, never grant write permission.
   imported?: { snapshotHash: string; capturedMarkdown: string; lastManagedMarkdown: string };
 }
@@ -182,6 +183,11 @@ export function planFlowplan(snapshot: Snapshot, expected: Snapshot["schema"], d
       return review("identity_conflict", exact.id);
     if (!exact.body.complete) return review("partial_body", exact.id);
     const patch = changes(exact, values);
+    // An editor round trip can reformat Markdown. Trust a submitted-body
+    // receipt only while both the saved version and projection still match.
+    if (patch.markdown && destination?.mode === "managed" && destination.version === exact.version &&
+        destination.submittedMarkdownHash === await sha256Hex(values.markdown.trim()) &&
+        destination.baseline === await baselineOf(exact)) delete patch.markdown;
     if (!Object.keys(patch).length) return { action: "unchanged", reason: "already_present", rowId: exact.id };
     const proof = destination?.imported;
     if (

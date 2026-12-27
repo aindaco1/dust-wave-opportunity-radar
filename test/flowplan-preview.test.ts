@@ -45,7 +45,11 @@ it("replays a lost response as one record, never a second create", async () => {
   for (const candidate of [
     fresh,
     { ...fresh, entity: "repeat" },
-    { ...fresh, entity: "alias", classification: classification({ primaryUrl: "https://example.org/alternate" }) },
+    {
+      ...fresh,
+      entity: "alias",
+      classification: classification({ primaryUrl: "https://example.org/alternate" }),
+    },
   ])
     await expect(plan([other])([fresh, candidate])).rejects.toThrow("ambiguous_batch");
 });
@@ -57,7 +61,11 @@ it("requires a verified version and body and preserves private or edited materia
     baseline: await baselineOf(row),
     version: row.version,
   };
-  const change = { ...fresh, destination, classification: classification({ bodyMarkdown: "Updated support" }) };
+  const change = {
+    ...fresh,
+    destination,
+    classification: classification({ bodyMarkdown: "Updated support" }),
+  };
   const [update] = await plan([row])([change]);
   expect(update).toMatchObject({ action: "update", rowId: row.id, expectedVersion: 1 });
   if (update?.action === "update") expect(Object.keys(update.values)).toEqual(["markdown"]);
@@ -108,9 +116,9 @@ it("applies the existing classification rules and refuses schema drift and incom
     expect(
       (await plan([other])([{ ...fresh, classification: { ...classification(), ...change } }]))[0]?.action,
     ).toBe("skip");
-  expect(() => planFlowplan({ schema, records: [other] }, { ...schema, version: 1 }, "2026-09-10", 0.82)).toThrow(
-    "schema_changed",
-  );
+  expect(() =>
+    planFlowplan({ schema, records: [other] }, { ...schema, version: 1 }, "2026-09-10", 0.82),
+  ).toThrow("schema_changed");
   expect(() => plan([])).toThrow();
   expect(() => plan([other, other])).toThrow("duplicate_row");
 });
@@ -198,4 +206,151 @@ it("pins private decisions to the exact source, reason, destination and row with
     action: "skip",
     reason: "excluded_history",
   });
+});
+
+const options = { source: ["HEY"], type: ["Grant"], tags: ["Film"] };
+
+it("keeps a scoped writer separate from read-only verification and refuses caller-supplied ownership", async () => {
+  const { publishFlowplan, verifyRadar } = await import("../src/flowplan/client");
+  const { sha256Hex } = await import("../src/util/crypto");
+  const day = "2026-09-10";
+  const database = createTestDatabase();
+  const access = {
+    DB: database.db,
+    token: "fpo_" + "a".repeat(40),
+    service: "0".repeat(64),
+    database: schema.id,
+    version: 4,
+    threshold: 0.82,
+    publish: true as const,
+  };
+  const current = await created();
+  const entity = await sha256Hex(fresh.entity);
+  const server = { schema, options, records: [other], revision: "1".repeat(64), managed: [] as unknown[] };
+  const posts: Record<string, unknown>[] = [];
+  const http = vi.fn(async (url: string, options: RequestInit) => {
+    expect(url).toBe("https://flowplan.dustwave.xyz/api/opportunities/radar");
+    expect(options.redirect).toBe("manual");
+    if (options.method === "GET") return Response.json(server);
+    posts.push(JSON.parse(String(options.body)));
+    return Response.json({ rowId: current.id, replayed: false });
+  });
+  vi.stubGlobal("fetch", http);
+  const preview = await verifyRadar(access, day, [fresh], undefined, [fresh]);
+  expect(preview.decisions[0]?.action).toBe("create");
+  expect(preview.review[0]).toMatchObject({ action: "create", reason: "held" });
+  expect(await publishFlowplan(access, day, { ...fresh, source: "humanities" })).toMatchObject({
+    action: "review",
+    reason: "unknown_option",
+  });
+  expect(posts).toHaveLength(0);
+  await expect(
+    verifyRadar(access, day, [{ ...fresh, destination: { mode: "managed", rowId: current.id } }]),
+  ).rejects.toThrow("untrusted_baseline");
+  await expect(publishFlowplan(access, day, { ...fresh, previousKey: "legacy" })).rejects.toThrow("blocked");
+  expect(await publishFlowplan(access, day, fresh)).toEqual({
+    action: "create",
+    rowId: current.id,
+    replayed: false,
+  });
+  expect(posts[0]).toMatchObject({
+    entity,
+    action: "create",
+    revision: server.revision,
+    database: schema.id,
+    schemaVersion: 4,
+  });
+  const receipt = {
+    entity,
+    rowId: current.id,
+    current: true,
+    automationKey: current.automationKey,
+    markdownHash: await sha256Hex(current.body.markdown),
+  };
+  server.records.push({ ...current, body: { complete: true, markdown: "Formatted by editor" } });
+  server.managed.push(receipt);
+  expect((await publishFlowplan(access, day, fresh))?.action).toBe("unchanged");
+  const changed = { ...fresh, classification: classification({ dueDate: "2026-10-03" }) };
+  expect((await publishFlowplan(access, day, changed))?.action).toBe("update");
+  expect(posts[1]).toMatchObject({
+    action: "update",
+    expectedVersion: 1,
+    rowId: current.id,
+    values: { dueDate: "2026-10-03" },
+  });
+  http.mockResolvedValueOnce(new Response(null, { status: 409 }));
+  await expect(publishFlowplan(access, day, changed)).rejects.toThrow("flowplan_replan");
+  receipt.current = false;
+  expect((await publishFlowplan(access, day, changed))?.action).toBe("review");
+  server.records.pop();
+  expect((await publishFlowplan(access, day, fresh))?.action).toBe("review");
+  server.managed.push(receipt);
+  await expect(verifyRadar(access, day, [fresh])).rejects.toThrow("ambiguous_ownership");
+  expect(posts).toHaveLength(2);
+  database.close();
+});
+
+it("reads saved D1 publications and the review queue without promoting either into a new call", async () => {
+  const { default: worker } = await import("../src/flowplan/verify");
+  const entity = crypto.randomUUID().replaceAll("-", "");
+  const sql = vi.fn((query: string) => {
+    expect(query).toMatch(/^SELECT /);
+    if (query.startsWith("SELECT 1 FROM opportunities"))
+      return { bind: () => ({ first: async () => ({ found: 1 }) }) };
+    const row = { classification_json: JSON.stringify(fresh.classification), source: "hey" };
+    return {
+      all: async () => ({
+        results: query.includes("LEFT JOIN")
+          ? [
+              {
+                ...row,
+                notion_page_id: entity,
+                body_management: "managed",
+                automation_key: (await created()).automationKey,
+              },
+            ]
+          : [{ ...row, id: "hold" }],
+      }),
+    };
+  });
+  const env = {
+    DB: { prepare: sql },
+    ADMIN_TOKEN: "private",
+    FLOWPLAN_TOKEN: "fpo_" + "b".repeat(40),
+    FLOWPLAN_SERVICE: "b".repeat(64),
+    FLOWPLAN_DATABASE: schema.id,
+    FLOWPLAN_VERSION: "4",
+    TIMEZONE: "America/Denver",
+    AI_CONFIDENCE_THRESHOLD: "0.82",
+  } as unknown as import("../src/flowplan/verify").VerificationEnv;
+  const run = (token: string) =>
+    worker.fetch(
+      new Request("https://example.org/verify", {
+        method: "POST",
+        headers: { authorization: "Bearer " + token },
+        body: "{}",
+      }),
+      env,
+    );
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date("2026-09-10T15:00Z"));
+    const fetcher = vi.fn(async (_url: string, init: RequestInit) => {
+      expect(init.method).toBe("GET");
+      return Response.json({ schema, options, records: [other], revision: "2".repeat(64), managed: [] });
+    });
+    vi.stubGlobal("fetch", fetcher);
+    expect((await run("wrong")).status).toBe(403);
+    expect(sql).not.toHaveBeenCalled();
+    const result = await run("private");
+    expect(result.status).toBe(200);
+    expect(await result.json()).toEqual({
+      records: 1,
+      decisions: [{ entity, action: "review", reason: "missing_mapping" }],
+      review: [{ entity: "hold", action: "review", reason: "previous_publication" }],
+    });
+    expect(fetcher).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
 });
