@@ -12,6 +12,35 @@ import type { Classification } from "../src/types";
 import { parsedMessage, runtimeConfig } from "./support/fixtures";
 
 describe("classification policy", () => {
+  it.each([
+    ["Just Announced: Field Arts 2027", "Field Arts 2027"],
+    ["JUST ANNOUNCED : PUB: RFP 2-D artwork", "RFP 2-D artwork"],
+    ["Justification for Notion: New Artist Prize", "New Artist Prize"],
+    ["Pub: ", "Pub: "],
+    ["The Pub: Live Cinema", "The Pub: Live Cinema"],
+    ["New Work: Call for Artists", "New Work: Call for Artists"]
+  ])("keeps the official portion of %s", (title, expected) => {
+    const item = baseClassification({ title });
+    const result = enforceClassificationPolicy(item, 0.82);
+    expect(result.title).toBe(expected);
+    expect(enforceClassificationPolicy(result, 0.82).title).toBe(expected);
+    expect(item.title).toBe(title);
+  });
+
+  it("prefers one corroborated series name over a generic open call", () => {
+    const title = "Everyone Welcome: Open Call for Short Films";
+    const series = "ABC PRESENTS: FILM NIGHTS";
+    const input = baseClassification({
+      title, summary: "Apply for the " + series + " series.", bodyMarkdown: series + " showcases short films."
+    });
+    const pick = (change: Partial<Classification>) => enforceClassificationPolicy({ ...input, ...change }, 0.82).title;
+    expect(pick({})).toBe(series);
+    expect(pick({ summary: "An unrelated event" })).toBe(title);
+    expect(pick({ bodyMarkdown: input.bodyMarkdown + " DEF PRESENTS: OTHER FILMS series" })).toBe(title);
+    expect(pick({ title: title + " 2027" })).toBe(title + " 2027");
+    expect(pick({ decision: "digest" })).toBe(title);
+  });
+
   it("holds low-confidence calls in the digest", () => {
     const result = enforceClassificationPolicy(baseClassification({ confidence: 0.7 }), 0.82);
     expect(result.decision).toBe("digest");

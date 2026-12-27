@@ -23,6 +23,10 @@ The batch supplies its Mountain calendar date as classification evidence. After 
 
 Colossal, Hyperallergic, and Artwork Archive candidates also carry trusted discovery metadata outside their MIME. Primary URLs must be evidenced organizer/application links or safe redirect destinations. Known shorteners cannot serve as official primary URLs; their destination must be established by safe enrichment. Link labels never establish destinations. The discovery domain, unknown URLs, shared landing pages that do not distinguish programs, and unresolved groups cannot auto-publish. These cases use the existing Possible Opportunities digest; Notion reconciliation is unchanged. See [Colossal](COLOSSAL.md), [Hyperallergic](HYPERALLERGIC.md), and [Artwork Archive](ARTWORK-ARCHIVE.md).
 
+### Opportunity titles
+
+Use the official program name, capitalization, subtitle and edition year. Fresh classifications and Flowplan replays remove leading “Just Announced:”, “Justification for Notion:” and “PUB:” labels before matching. For an undated generic open call, a single uppercase “ABC PRESENTS: FILM NIGHTS” series name in both the description and summary takes precedence. Ambiguous evidence leaves the headline in place. These rules leave the URL identity and stored source evidence intact.
+
 ### Send to the human-review digest
 
 Use `digest` for:
