@@ -28,7 +28,7 @@ export function loadRuntimeConfig(env: Env): RuntimeConfig {
   return {
     environment: env.ENVIRONMENT,
     timezone: env.TIMEZONE,
-    batchHours: new Set(parseCsvIntegers(env.BATCH_HOURS, 0, 23)),
+    batchHours: parseBatchHours(env.BATCH_HOURS),
     aiModel: env.AI_MODEL,
     aiConfidenceThreshold: numberInRange(env.AI_CONFIDENCE_THRESHOLD, 0, 1),
     digestToEmail: env.DIGEST_TO_EMAIL,
@@ -67,12 +67,12 @@ function parseCsv(value: string): string[] {
     .filter(Boolean);
 }
 
-function parseCsvIntegers(value: string, min: number, max: number): number[] {
+export function parseBatchHours(value: string): ReadonlySet<number> {
   const parsed = parseCsv(value).map((part) => Number(part));
-  if (!parsed.length || parsed.some((item) => !Number.isSafeInteger(item) || item < min || item > max)) {
-    throw new Error(`Expected comma-separated integers between ${min} and ${max}`);
+  if (!parsed.length || parsed.some((item) => !Number.isSafeInteger(item) || item < 0 || item > 23)) {
+    throw new Error(`Expected comma-separated integers between 0 and 23`);
   }
-  return parsed;
+  return new Set(parsed);
 }
 
 function positiveInteger(value: string): number {

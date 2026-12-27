@@ -33,6 +33,16 @@ async function created() {
     websiteReview: false,
   };
 }
+it("cleans saved titles before matching and proposing a new record", async () => {
+  const row = await created();
+  const item = { ...fresh, classification: classification({ title: "Just Announced: " + row.name }) };
+  expect((await plan([other])([item]))[0]).toMatchObject({
+    action: "create", values: { name: row.name, automationKey: row.automationKey }
+  });
+  expect((await plan([row])([item]))[0]).toMatchObject({ action: "unchanged" });
+  expect((await plan([{ ...other, name: row.name }])([item]))[0]).toMatchObject({ action: "review" });
+});
+
 it("replays a lost response as one record, never a second create", async () => {
   const fetch = vi.fn(() => {
     throw Error("Network disabled");
@@ -352,5 +362,48 @@ it("reads saved D1 publications and the review queue without promoting either in
     expect(fetcher).toHaveBeenCalledOnce();
   } finally {
     vi.useRealTimers();
+  }
+});
+
+it("runs both Denver slots read-only, checks imported pins and never consumes a queue entry", async () => {
+  const { default: worker, ScheduledRehearsal, checkSlot } = await import("../src/flowplan/verify");
+  const database = createTestDatabase();
+  const create = vi.fn(async () => ({}));
+  const env = {
+    DB: database.db, BATCH_HOURS: "7,19", TIMEZONE: "America/Denver", ADMIN_TOKEN: "example",
+    FLOWPLAN_DATABASE: schema.id, FLOWPLAN_VERSION: "4", AI_CONFIDENCE_THRESHOLD: "0.82",
+    FLOWPLAN_TOKEN: "fpo_" + "a".repeat(40), FLOWPLAN_SERVICE: "b".repeat(64),
+    REHEARSAL: { create },
+  } as unknown as Parameters<typeof worker.scheduled>[1];
+  try {
+    const at = new Date("2026-09-10T13:00:00Z");
+    const tick = (instant: string) => worker.fetch(new Request("https://example.org/rehearse", {
+      method: "POST", headers: { Authorization: "Bearer example" }, body: JSON.stringify({ instant })
+    }), env);
+    expect(await (await tick("2026-09-10T14:00:00Z")).json()).toEqual({ state: "skipped" });
+    expect(create).not.toHaveBeenCalled();
+    expect(await (await tick(at.toISOString())).json()).toEqual({ state: "started", id: "batch-2026-09-10-07" });
+    await worker.scheduled({ scheduledTime: Date.parse("2026-12-28T02:00:00Z") } as ScheduledController, env);
+    expect(create).toHaveBeenLastCalledWith({ id: "batch-2026-12-27-19", params: {
+      scheduledFor: "2026-12-28T02:00:00.000Z", trigger: "cron"
+    } });
+    const server = { schema, records: [other], managed: [], options, revision: "a".repeat(64) };
+    const http = vi.fn(async () => Response.json(server));
+    vi.stubGlobal("fetch", http);
+    await expect(checkSlot(env, at)).rejects.toThrow("review_missing");
+    database.sqlite.prepare("INSERT INTO opportunity_destinations(provider,entity_id,database_id,record_id,management,record_version,baseline_hash) VALUES('flowplan','x',?,?,'review',1,?)")
+      .run(schema.id, other.id, await baselineOf(other));
+    database.sqlite.prepare("INSERT INTO messages(id,source,external_id,mailbox,received_at,raw_r2_key,status,classification_json) VALUES('m','hey','m','inbox','2026-09-09','file','notion_review',?)")
+      .run(JSON.stringify(fresh.classification));
+    const flow = new ScheduledRehearsal({} as ExecutionContext, env);
+    const report = await flow.run({ instanceId: "batch-2026-09-10-07", payload: { scheduledFor: at.toISOString() } } as never,
+      { do: (_: string, __: unknown, fn: () => unknown) => fn() } as never);
+    expect(report).toMatchObject({ queued: 0, held: 1, records: 1, pinned: 1, proposed: 1 });
+    expect(http).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("/radar"),expect.objectContaining({ method: "GET" }));
+    expect(database.sqlite.prepare("SELECT status FROM messages").get()).toEqual({ status: "notion_review" });
+    server.records = [{ ...other, version: 2 }];
+    await expect(checkSlot(env, at)).rejects.toThrow("review_changed");
+  } finally {
+    database.close();
   }
 });
