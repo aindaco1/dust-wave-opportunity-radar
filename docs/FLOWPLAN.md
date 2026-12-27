@@ -12,3 +12,17 @@ Run [the pure planner](../src/flowplan/preview.ts) locally with the current batc
 A date range with only a closing date can use the deadline alone when the two values are identical. A different end without a start still needs review. Literal autolinks and Markdown escapes can prove a read-only import match when the original published text, independently verified row and proposal agree. Edit baselines still use the entire record.
 
 For each reviewed historical decision, compare the original publication, migration mapping and current row. Save its returned `reviewKey` privately alongside the entity ID, evidence and decision. Pass a map from the approved entity IDs to those exact keys as the second argument to the batch function. Never accept the list wholesale or regenerate approvals on replay. A matched decision preserves the existing record or excludes an explicitly unmapped publication. It gives no write access. Changes to the proposal, source, mapping, review reason, schema or record invalidate the decision. Resolve merged aliases to the canonical row in the private ledger before recording decisions. Keep the former IDs in that ledger.
+
+## Verify on Cloudflare
+
+The [private Worker](../src/flowplan/verify.ts) uses [a separate entry point](../wrangler.verify.jsonc) without a schedule, inbox, digest, publisher or public route. Give it a dedicated admin secret, `FLOWPLAN_DATABASE`, `FLOWPLAN_VERSION`, an Opportunities read token in `FLOWPLAN_TOKEN` and a separate paired `FLOWPLAN_SERVICE` secret. Keep publication off in Flowplan.
+
+Pass the reviewed private ledger to an authenticated POST to `/verify`. Key it by the original publication ID without hyphens, with a `rowId` (null for missing), an optional pinned `reviewKey`, and optionally `imported` containing `snapshotHash` and `capturedMarkdown`. Map merged aliases before use. The Worker reads the current classifications and last managed text from D1. Unknown destinations stay in review. The separate review queue is hypothetical only, including anything marked create. No message or opportunity is changed. Compare the counts and individual decisions in a restricted environment.
+
+## Scoped publisher
+
+Use [the client](../src/flowplan/client.ts) only after policy, identity and history resolution. `verifyRadar` makes a read request only. The separate `publishFlowplan` function is for new calls and their subsequent edits, with a stable entity identity. It refuses imported destinations and legacy keys. It requires explicit publication on both sides. The existing scheduled batch does not call it.
+
+Flowplan stores a receipt with the row change. Unchanged retries reuse the original result. If the response was lost, replan from a fresh snapshot with the same entity. A changed source, missing row, manual edit or conflict requires a fresh decision. Do not fall back to another provider. The receipt proves ownership only for that Flowplan record. No remote D1 migration is needed for verification. Keep reviewed imports separate from write ownership.
+
+Before every proposed creation the client checks existing D1 publications by automation key, canonical URL and title. This also covers intentionally omitted publications without a Flowplan row. A matching publication or an unknown Source, Type or Tag option requires review. The writer never adds a database option. Check that every enabled feed has a matching Source option before cutover.

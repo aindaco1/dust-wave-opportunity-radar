@@ -27,7 +27,8 @@
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
     "typecheck": "wrangler types --env-file .env.example --check && tsc --noEmit",
-    "check:offline": "npm run docs:check && npm run typecheck && npm run test:coverage && npm run deploy:dry",
+    "check:offline": "npm run docs:check && npm run typecheck && npm run test:coverage && npm run deploy:dry && npm run build:verification",
+    "build:verification": "wrangler deploy --dry-run --config wrangler.verify.jsonc --env-file .env.example",
     "test:jev": "vitest run --config vitest.jev.config.ts",
     "test:jev:preview": "JEV_MODE=preview npm run test:jev"
   },
