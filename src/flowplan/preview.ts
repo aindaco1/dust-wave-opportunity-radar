@@ -61,7 +61,7 @@ interface Proposal {
   markdown: string;
 }
 type Decision =
-  | { action: "skip" | "review" | "unchanged"; reason: string; rowId?: string }
+  | { action: "skip" | "review" | "unchanged"; reason: string; rowId?: string; reviewKey?: string }
   | { action: "create"; values: Proposal }
   | { action: "update"; rowId: string; expectedVersion: number; values: Partial<Proposal> };
 
@@ -74,6 +74,17 @@ function publicUrl(value: string) {
   if (!url) return false;
   return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password;
 }
+// Only for proving a no-op against an independently pinned import. The
+// capture escapes Markdown punctuation and wraps bare URLs as autolinks.
+// Never normalize an edit baseline or drop changed link destinations.
+function importText(markdown: string) {
+  return normalizeMarkdownForComparison(markdown)
+    .replace(/\\([@:$*_.!\[\]()\-#+])/g, "$1")
+    .replace(/\[([^\[\]\n]+)\]\(<?(https?:\/\/[^>\s)]+)>?\)/g, (_, label, href) =>
+      label === href ? href : "[" + label + "](" + href + ")",
+    );
+}
+
 function changes(row: PreviewRow, proposal: Proposal) {
   const current = { ...row, markdown: row.body.markdown };
   return Object.fromEntries(
@@ -117,6 +128,9 @@ export function planFlowplan(snapshot: Snapshot, expected: Snapshot["schema"], d
       (value.applicationUrl && !publicUrl(value.applicationUrl))
     )
       return review("unsafe_link");
+    // Many feeds repeat the deadline as the end of an otherwise empty
+    // window. Do not invent an opening date or store a dangling range.
+    if (!value.applicationOpenStart && value.applicationOpenEnd === value.dueDate) value.applicationOpenEnd = null;
     if (
       value.applicationOpenEnd &&
       (!value.applicationOpenStart || value.applicationOpenEnd < value.applicationOpenStart)
@@ -175,8 +189,7 @@ export function planFlowplan(snapshot: Snapshot, expected: Snapshot["schema"], d
       Object.keys(patch).length === 1 &&
       patch.markdown &&
       proof.snapshotHash === (await baselineOf(exact)) &&
-      normalizeMarkdownForComparison(proof.lastManagedMarkdown) ===
-        normalizeMarkdownForComparison(proof.capturedMarkdown) &&
+      importText(proof.lastManagedMarkdown) === importText(proof.capturedMarkdown) &&
       normalizeMarkdownForComparison(proof.lastManagedMarkdown) === normalizeMarkdownForComparison(values.markdown)
     )
       return { action: "unchanged", reason: "verified_import", rowId: exact.id };
@@ -187,13 +200,29 @@ export function planFlowplan(snapshot: Snapshot, expected: Snapshot["schema"], d
     return { action: "update", rowId: exact.id, expectedVersion: exact.version, values: patch };
   }
 
-  return async (candidates: Candidate[]) => {
+  // Private decisions can only preserve the particular reviewed row or
+  // omit a known historical publication. They can never authorize a write.
+  async function reviewed(item: Candidate, decision: Decision, accepted?: string): Promise<Decision> {
+    if (accepted && (decision.action === "create" || decision.action === "update"))
+      return review("review_changed", item.destination?.rowId ?? undefined);
+    if (decision.action !== "review" || !item.destination || decision.reason === "invalid_input") return decision;
+    const target = item.destination.rowId;
+    const row = target && byId.get(target);
+    const reviewKey = await sha256Hex(JSON.stringify([expected, item, decision.reason, row]));
+    if (reviewKey !== accepted) return { ...decision, reviewKey };
+    if (row) return { action: "unchanged", reason: "preserve_reviewed", rowId: row.id };
+    if (target === null && decision.reason === "missing_mapping")
+      return { action: "skip", reason: "excluded_history" };
+    return decision;
+  }
+
+  return async (candidates: Candidate[], accepted?: ReadonlyMap<string, string>) => {
     const proposals = [];
     const seen = new Set<string>();
     const writes = new Set<string>();
     const creates: Proposal[] = [];
     for (const candidate of candidates) {
-      const result = await decide(candidate);
+      const result = await reviewed(candidate, await decide(candidate), accepted?.get(candidate.entity));
       const unique =
         result.action === "create"
           ? result.values.automationKey
