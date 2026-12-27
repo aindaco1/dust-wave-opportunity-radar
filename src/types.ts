@@ -132,7 +132,8 @@ export type Classification = z.infer<typeof classificationSchema>;
 
 export interface BatchParams {
   scheduledFor: string;
-  trigger: "cron" | "manual";
+  trigger: "cron" | "manual" | "verify-flowplan";
+  testDigest?: boolean;
   force?: boolean;
 }
 
