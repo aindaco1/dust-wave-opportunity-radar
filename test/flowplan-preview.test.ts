@@ -130,3 +130,72 @@ it("isolates destination ownership without changing legacy records or receipts",
     db.close();
   }
 });
+
+it("retains a deadline without generating an orphaned end date, and protects different end dates", async () => {
+  const source = classification({ applicationOpenStart: null });
+  const [created] = await plan([other])([{ ...fresh, classification: source }]);
+  expect(created).toMatchObject({
+    action: "create",
+    values: { dueDate: source.dueDate, application: { start: null, end: null } },
+  });
+  expect(source.applicationOpenEnd).toBe("2026-10-01");
+  const conflict = { ...source, applicationOpenEnd: "2026-10-03" };
+  expect((await plan([other])([{ ...fresh, classification: conflict }]))[0]).toMatchObject({
+    action: "review",
+    reason: "invalid_range",
+  });
+});
+
+it("accepts import escaping and literal autolinks only for unchanged baselines", async () => {
+  const source = classification({ bodyMarkdown: "Apply for $25 at https://example.org/help" });
+  const item = { ...fresh, classification: source };
+  const [proposal] = await plan([other])([item]);
+  if (proposal?.action !== "create") throw Error("fixture");
+  const { markdown, ...fields } = proposal.values;
+  const row = { ...other, ...fields, body: { markdown: "Rendered", complete: true } };
+  const captured = markdown
+    .replace("$25", "\\$25")
+    .replace("https://example.org/help", "[https://example.org/help](https://example.org/help)");
+  const check = async (capturedMarkdown: string) => {
+    const imported = { lastManagedMarkdown: markdown, capturedMarkdown, snapshotHash: await baselineOf(row) };
+    return (await plan([row])([{ ...item, destination: { rowId: row.id, mode: "review", imported } }]))[0];
+  };
+  expect(await check(captured)).toMatchObject({ action: "unchanged", reason: "verified_import" });
+  expect(
+    await check(captured.replace("](https://example.org/help", "](https://other.example/help")),
+  ).toMatchObject({ action: "review" });
+  expect(await check(captured.replace("25", "26"))).toMatchObject({ action: "review" });
+});
+
+it("pins private decisions to the exact source, reason, destination and row without granting writes", async () => {
+  const row = await created();
+  const item = {
+    ...fresh,
+    destination: { rowId: row.id, mode: "review" as const },
+    classification: classification({ bodyMarkdown: "Changed source" }),
+  };
+  const [pending] = await plan([row])([item]);
+  if (pending?.action !== "review" || !pending.reviewKey) throw Error("missing evidence");
+  const approved = new Map([[item.entity, pending.reviewKey]]);
+  expect((await plan([other])([fresh], approved))[0]).toMatchObject({
+    action: "review",
+    reason: "review_changed",
+  });
+  expect((await plan([row])([item], approved))[0]).toMatchObject({
+    action: "unchanged",
+    reason: "preserve_reviewed",
+  });
+  for (const edited of [
+    { ...row, version: 2 },
+    { ...row, body: { ...row.body, markdown: "Manual" } },
+  ])
+    expect((await plan([edited])([item], approved))[0]?.action).toBe("review");
+  expect((await plan([row])([{ ...item, source: "zoho" }], approved))[0]?.action).toBe("review");
+  const missed = { ...item, destination: { ...item.destination, rowId: null } };
+  const [missing] = await plan([other])([missed], approved);
+  if (missing?.action !== "review" || !missing.reviewKey) throw Error("unmapped evidence");
+  expect((await plan([other])([missed], new Map([[item.entity, missing.reviewKey]])))[0]).toMatchObject({
+    action: "skip",
+    reason: "excluded_history",
+  });
+});
