@@ -36,3 +36,9 @@ export function parseDate(value: string | undefined | null, fallback: Date): Dat
   const parsed = new Date(value);
   return Number.isNaN(parsed.valueOf()) ? fallback : parsed;
 }
+
+export function batchSchedule(now: Date, timezone: string, hours: ReadonlySet<number>) {
+  if (!shouldStartBatch(now, timezone, hours)) return null;
+  const slot = localBatchSlot(now, timezone);
+  return { id: `batch-${slot.key}`, params: { scheduledFor: now.toISOString(), trigger: "cron" as const } };
+}
