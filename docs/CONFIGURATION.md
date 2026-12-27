@@ -33,7 +33,8 @@ The inbound Worker address is `hey@ingest.dustwave.xyz`. Email Sending is allowl
 | `DIGEST_TO_EMAIL` | `alonso@hey.com` | Human-review recipient |
 | `DIGEST_FROM_EMAIL` | `opportunities@digest.dustwave.xyz` | Verified sender |
 | `DIGEST_FROM_NAME` | `Dust Wave Opportunity Radar` | Display name |
-| `NOTION_ENABLED` | `true` | Schema check, pending drain, and publication switch |
+| `NOTION_ENABLED` | `false` | Legacy provider disabled |
+| `FLOWPLAN_PUBLISH` | `true` | Publish verified calls through scoped Flowplan access |
 | `NOTION_DATA_SOURCE_ID` | `248a67e1-4d47-48f8-bc84-a9602ca91b78` | Opportunities data source |
 | `ZOHO_ENABLED` | `true` | Zoho batch synchronization switch |
 | `CREATIVE_WEST_ENABLED` | `true` | Creative West filtered-feed synchronization switch |

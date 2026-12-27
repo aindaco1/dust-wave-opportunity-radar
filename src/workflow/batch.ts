@@ -1,6 +1,6 @@
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import { buildManualReviewClassification, classifyMessage } from "../ai/classify";
-import { publishScheduled, radarAccess, type RadarBindings } from "../flowplan/client";
+import { flowplanWriter, inspectFlowplan, publishScheduled } from "../flowplan/client";
 import { loadRuntimeConfig } from "../config";
 import { renderOpportunityDigest, sendOpportunityDigest } from "../email/digest";
 import { parseStoredMessage } from "../email/parse";
@@ -39,7 +39,6 @@ import {
 import {
   classificationSchema,
   type BatchParams,
-  type BatchSummary,
   type Classification,
   type MessageRecord,
   type ProcessResult
@@ -52,24 +51,27 @@ type PreparedMessageResult =
   | { kind: "complete"; result: ProcessResult | null }
   | { kind: "notion"; messageId: string };
 
-// Only an explicit provider switch can route new calls to Flowplan.
-// Never drain the legacy retry queue or fall back on an error.
-function flowplanWriter(env: Env & Partial<RadarBindings> & { FLOWPLAN_PUBLISH?: string }) {
-  if (env.FLOWPLAN_PUBLISH === undefined) return null;
-  if (String(env.NOTION_ENABLED) !== "false") throw Error("conflicting_publishers");
-  if (env.FLOWPLAN_PUBLISH === "false") return null;
-  const { FLOWPLAN_TOKEN, FLOWPLAN_SERVICE, FLOWPLAN_DATABASE, FLOWPLAN_VERSION } = env;
-  if (env.FLOWPLAN_PUBLISH !== "true" || !FLOWPLAN_TOKEN || !FLOWPLAN_SERVICE || !FLOWPLAN_DATABASE || !FLOWPLAN_VERSION)
-    throw Error("flowplan_configuration");
-  return { ...radarAccess({ DB: env.DB, AI_CONFIDENCE_THRESHOLD: env.AI_CONFIDENCE_THRESHOLD,
-    FLOWPLAN_TOKEN, FLOWPLAN_SERVICE, FLOWPLAN_DATABASE, FLOWPLAN_VERSION }), publish: true as const };
-}
-
 export class OpportunityBatchWorkflow extends WorkflowEntrypoint<Env, BatchParams> {
-  override async run(event: WorkflowEvent<BatchParams>, step: WorkflowStep): Promise<BatchSummary> {
+  override async run(event: WorkflowEvent<BatchParams>, step: WorkflowStep) {
     const config = loadRuntimeConfig(this.env);
     const writer = flowplanWriter(this.env);
     const day = localBatchSlot(new Date(event.payload.scheduledFor), config.timezone).dateLabel;
+    // Operator-only Workflow invocation. No source sync, queue claims or publication.
+    if (event.payload.trigger === "verify-flowplan") {
+      if (!writer) throw Error("flowplan_configuration");
+      const scope = await step.do("Check scoped access", () => inspectFlowplan(writer, day));
+      const sent = event.payload.testDigest === true && await step.do("One synthetic review digest",
+        { retries: { limit: 0, delay: "1 second" } }, async () => {
+          const digest = renderOpportunityDigest([{
+            message_id: "verification", category: "Possible Opportunities", title: "Example artist residency (test)",
+            summary: "This fictional call has no confirmed deadline. No action is needed. Nothing was published.",
+            deadline: null, sender: null, received_at: event.payload.scheduledFor, url: null
+          }], new Date(event.payload.scheduledFor), config.timezone, writer.database);
+          digest.subject = "[TEST] " + digest.subject;
+          return Boolean(await sendOpportunityDigest(this.env.EMAIL, config, digest));
+        });
+      return { ...scope, testDigestAccepted: sent };
+    }
     const runId = event.instanceId;
     const created = await step.do("create batch run", async () =>
       createRun(this.env.DB, runId, event.payload.scheduledFor)
@@ -172,7 +174,7 @@ export class OpportunityBatchWorkflow extends WorkflowEntrypoint<Env, BatchParam
         async () => {
           const items = await listUnsentDigestItems(this.env.DB);
           if (!items.length) return false;
-          const rendered = renderOpportunityDigest(items, new Date(event.payload.scheduledFor), config.timezone);
+          const rendered = renderOpportunityDigest(items, new Date(event.payload.scheduledFor), config.timezone, writer?.database);
           const emailId = await sendOpportunityDigest(this.env.EMAIL, config, rendered);
           await markDigestItemsSent(
             this.env.DB,
@@ -288,17 +290,20 @@ export class OpportunityBatchWorkflow extends WorkflowEntrypoint<Env, BatchParam
   }
 
   private async publishToFlowplan(messageId: string, writer: NonNullable<ReturnType<typeof flowplanWriter>>, day: string): Promise<ProcessResult> {
-    const { message, classification } = await this.loadNotionMessage(messageId);
+    const { message, classification } = await this.loadClassifiedMessage(messageId);
+    let status: ProcessResult["status"] = "notion_review";
     try {
       const entity = await opportunityAutomationKey(classification);
-      const status = await publishScheduled(writer, day, { entity, source: message.source, classification });
-      await saveClassification(this.env.DB, messageId, classification, status, classification.primaryUrl);
-      return { messageId, status };
+      status = await publishScheduled(writer, day, { entity, source: message.source, classification });
     } catch {
-      // Keep the pre-existing hold on ambiguous responses. A fresh read of
-      // Flowplan is required before attempting anything further.
-      return { messageId, status: "notion_review" };
+      logInfo("flowplan_review_required", { messageId });
     }
+    if (status === "notion_review") {
+      // Upsert by message ID; never re-open a sent digest on a retry.
+      await upsertDigestItem(this.env.DB, message, { ...classification, digestCategory: "Possible Opportunities" });
+    }
+    await saveClassification(this.env.DB, messageId, classification, status, classification.primaryUrl);
+    return { messageId, status };
   }
 
   private async publishToNotionOrKeepPending(
@@ -306,7 +311,7 @@ export class OpportunityBatchWorkflow extends WorkflowEntrypoint<Env, BatchParam
     config: ReturnType<typeof loadRuntimeConfig>
   ): Promise<ProcessResult> {
     try {
-      const { message, classification } = await this.loadNotionMessage(messageId);
+      const { message, classification } = await this.loadClassifiedMessage(messageId);
       return await this.publishToNotion(message, classification, config);
     } catch (error) {
       if (error instanceof NotionReviewRequiredError) {
@@ -349,14 +354,14 @@ export class OpportunityBatchWorkflow extends WorkflowEntrypoint<Env, BatchParam
     return { messageId: message.id, status: "notion" };
   }
 
-  private async loadNotionMessage(messageId: string): Promise<{
-    message: Pick<MessageRecord, "id" | "source">;
+  private async loadClassifiedMessage(messageId: string): Promise<{
+    message: MessageRecord;
     classification: Classification;
   }> {
     const message = await getMessage(this.env.DB, messageId);
-    if (!message?.classification_json) throw new Error("Stored Notion classification is unavailable");
+    if (!message?.classification_json) throw new Error("Stored opportunity classification is unavailable");
     return {
-      message: { id: message.id, source: message.source },
+      message,
       classification: classificationSchema.parse(JSON.parse(message.classification_json))
     };
   }
