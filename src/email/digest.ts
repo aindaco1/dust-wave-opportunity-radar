@@ -21,7 +21,8 @@ export interface RenderedDigest {
 export function renderOpportunityDigest(
   items: DigestItemRecord[],
   date: Date,
-  timezone: string
+  timezone: string,
+  database?: string
 ): RenderedDigest {
   const dateLabel = new Intl.DateTimeFormat("en-US", {
     timeZone: timezone,
@@ -34,15 +35,19 @@ export function renderOpportunityDigest(
   }).format(date);
   const grouped = groupItems(items);
   const subject = `Dust Wave Opportunity Radar — ${dateLabel}`;
+  const destination = database ? `https://flowplan.dustwave.xyz/#page=${database}` : null;
   const html = renderDigestHtml({
     subject, title: "Dust Wave Opportunity Radar",
     eyebrow: `${dateLabel} · ${items.length} item${items.length === 1 ? "" : "s"}`,
     introduction: "Relevant creative-industry calls that need a human look.",
     footer: "Compiled from enabled mail and public opportunity sources on the 12-hour Dust Wave schedule. Links return to the original public source when available.",
-    sections: grouped.map(([category, categoryItems]) => ({ title: category, items: categoryItems.map(item => ({
+    sections: [...grouped.map(([category, categoryItems]) => ({ title: category, items: categoryItems.map(item => ({
       title: item.title, url: item.url, eyebrow: item.category, summary: item.summary,
       metadata: [item.deadline ? `Deadline ${item.deadline}` : "", item.sender ?? "", formatReceived(item.received_at)].filter(Boolean).join(" · ")
-    })) }))
+    })) })), ...(destination ? [{ title: "Flowplan", items: [{
+      title: "Open Opportunities", url: destination, eyebrow: "Dust Wave",
+      summary: "Check existing calls before adding a new one.", metadata: ""
+    }] }] : [])]
   });
   const text = [
     `DUST WAVE OPPORTUNITY RADAR — ${dateLabel}`,
@@ -56,7 +61,8 @@ export function renderOpportunityDigest(
         item.url ? `  ${item.url}` : ""
       ].filter(Boolean)),
       ""
-    ])
+    ]),
+    ...(destination ? ["Open Opportunities in Flowplan: " + destination] : [])
   ].join("\n");
   return { subject, html, text };
 }

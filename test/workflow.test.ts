@@ -283,8 +283,7 @@ describe("batch workflow orchestration", () => {
   });
 
   it("serializes Notion publishing after concurrent preparation", async () => {
-    const { workflow, step, env, ai, names, objects } = setup();
-    env.NOTION_ENABLED = "true";
+    const { workflow, step, env, ai, names, objects } = setup({ NOTION_ENABLED: "true" });
     for (let index = 0; index < 2; index += 1) {
       const id = `notion-message-${index}`;
       const rawKey = `raw/hey/2026-08-05/${id}.eml`;
@@ -362,8 +361,7 @@ describe("batch workflow orchestration", () => {
   });
 
   it("moves a managed-body conflict to counted human review without durable content output", async () => {
-    const { workflow, step, env, outputs, testDb } = setup();
-    env.NOTION_ENABLED = "true";
+    const { workflow, step, env, outputs, testDb } = setup({ NOTION_ENABLED: "true" });
     const messageId = "b".repeat(64);
     await upsertMessage(env.DB, {
       id: messageId,
@@ -531,6 +529,39 @@ describe("scoped scheduled destination", () => {
     expect(testDb.sqlite.prepare("SELECT count(*) n FROM opportunity_destinations WHERE provider='flowplan' AND management='managed'").get())
       .toEqual({ n: current ? 1 : 0 });
     expect(testDb.sqlite.prepare("SELECT count(*) n FROM opportunities").get()).toEqual({ n: 0 });
-    expect(email.send).not.toHaveBeenCalled();
+    expect(email.send).toHaveBeenCalledTimes(current ? 0 : 1);
+    if (!current) {
+      const url = "https://flowplan.dustwave.xyz/#page=" + schema.id;
+      expect(email.send.mock.calls[0]![0].html).toContain(url);
+      expect(email.send.mock.calls[0]![0].text).toContain(url);
+      await workflow.run(event("next"), step);
+      expect(email.send).toHaveBeenCalledOnce();
+    }
   });
+});
+
+it("checks the real writer binding without a batch and sends a synthetic digest only by explicit request", async () => {
+  const schema = { id: crypto.randomUUID(), version: 4 };
+  const { workflow, step, names, email, testDb } = setup({
+    FLOWPLAN_PUBLISH: "true", FLOWPLAN_DATABASE: schema.id, FLOWPLAN_VERSION: "4",
+    FLOWPLAN_TOKEN: "fpo_" + "a".repeat(40), FLOWPLAN_SERVICE: "b".repeat(64)
+  });
+  const snapshot = {
+    schema, managed: [], canPublish: false, revision: "c".repeat(64), options: { source: [], type: [], tags: [] },
+    records: [{ id: crypto.randomUUID(), version: 1, name: "Example", websites: [], websiteReview: false,
+      source: null, dueDate: null, application: { start: null, end: null }, automationKey: null,
+      body: { markdown: "", complete: true }, type: null, tags: [] }]
+  };
+  const get = vi.fn(async (_: string, init: RequestInit) => { expect(init.method).toBe("GET"); return json(snapshot); });
+  vi.stubGlobal("fetch", get);
+  const check = (testDigest: boolean) => workflow.run(event("scope", { trigger: "verify-flowplan", testDigest }), step);
+  await expect(check(true)).rejects.toThrow("publication_disabled");
+  snapshot.canPublish = true;
+  await expect(check(false)).resolves.toEqual({ canPublish: true, records: 1, testDigestAccepted: false });
+  expect(email.send).not.toHaveBeenCalled();
+  await expect(check(true)).resolves.toMatchObject({ testDigestAccepted: true });
+  expect(email.send).toHaveBeenCalledOnce();
+  expect(email.send.mock.calls[0]![0].subject).toContain("[TEST]");
+  expect(names).not.toContain("create batch run");
+  expect(testDb.sqlite.prepare("SELECT count(*) n FROM digest_items").get()).toEqual({ n: 0 });
 });

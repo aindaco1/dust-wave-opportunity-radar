@@ -37,6 +37,7 @@ const inventory = z.object({
   revision: checksum,
   options: z.object({ source: z.array(z.string()), type: z.array(z.string()), tags: z.array(z.string()) }),
   records: z.array(rowSchema).min(1).max(10000),
+  canPublish: z.boolean().optional(),
   managed: z.array(
     z.object({
       entity: checksum,
@@ -105,6 +106,7 @@ async function prepare(access: RadarAccess, day: string) {
   return {
     rows,
     resolve,
+    canPublish: snapshot.canPublish === true,
     revision: snapshot.revision,
     records: rows.size,
     evaluate: async (items: Candidate[], approved?: ReadonlyMap<string, string>) => {
@@ -217,4 +219,24 @@ export async function publishScheduled(access: RadarAccess & { publish: true }, 
   // The existing message enum calls a completed publication "notion". Its
   // actual provider and ID live exclusively in opportunity_destinations.
   return saved.meta.changes === 1 ? "notion" : "notion_review";
+}
+
+// Only an explicit provider switch can route new calls to Flowplan.
+// Never drain the legacy retry queue or fall back on an error.
+export function flowplanWriter(env: Env & Partial<RadarBindings> & { FLOWPLAN_PUBLISH?: string }) {
+  const flag = String(env.FLOWPLAN_PUBLISH);
+  if (env.FLOWPLAN_PUBLISH === undefined) return null;
+  if (String(env.NOTION_ENABLED) !== "false") throw Error("conflicting_publishers");
+  if (flag === "false") return null;
+  const { FLOWPLAN_TOKEN, FLOWPLAN_SERVICE, FLOWPLAN_DATABASE, FLOWPLAN_VERSION } = env;
+  if (flag !== "true" || !FLOWPLAN_TOKEN || !FLOWPLAN_SERVICE || !FLOWPLAN_DATABASE || !FLOWPLAN_VERSION)
+    throw Error("flowplan_configuration");
+  return { ...radarAccess({ DB: env.DB, AI_CONFIDENCE_THRESHOLD: env.AI_CONFIDENCE_THRESHOLD,
+    FLOWPLAN_TOKEN, FLOWPLAN_SERVICE, FLOWPLAN_DATABASE, FLOWPLAN_VERSION }), publish: true as const };
+}
+
+export async function inspectFlowplan(access: RadarAccess, day: string) {
+  const batch = await prepare(access, day);
+  if (!batch.canPublish) throw Error("flowplan_publication_disabled");
+  return { records: batch.records, canPublish: true };
 }

@@ -1,3 +1,4 @@
+import { flowplanWriter, inspectFlowplan } from "./flowplan/client";
 import { loadRuntimeConfig } from "./config";
 import { ingestForwardedHeyEmail, ingestImportedHeyEmail, type ImportedHeyEmail } from "./ingest/email-worker";
 import { inspectColossalConnection, syncColossal } from "./ingest/colossal";
@@ -17,7 +18,7 @@ import {
 } from "./notion/client";
 import { readBoundedJson } from "./util/http";
 import { timingSafeEqualText } from "./util/crypto";
-import { batchSchedule } from "./util/dates";
+import { batchSchedule, localBatchSlot } from "./util/dates";
 import { logError, logInfo } from "./util/log";
 export { OpportunityBatchWorkflow } from "./workflow/batch";
 
@@ -49,6 +50,7 @@ const worker = {
           timezone: config.timezone,
           batchHours: [...config.batchHours],
           notionEnabled: config.notionEnabled,
+          ...(flowplanWriter(env) ? { flowplanEnabled: true } : {}),
           zohoEnabled: config.zohoEnabled,
           creativeWestEnabled: config.creativeWestEnabled,
           colossalEnabled: config.colossalEnabled,
@@ -59,6 +61,8 @@ const worker = {
 
       if (url.pathname.startsWith("/admin/")) {
         if (!(await isAuthorized(request, env))) return Response.json({ error: "Unauthorized" }, { status: 401 });
+        if (url.pathname.startsWith("/admin/notion/") && env.FLOWPLAN_PUBLISH !== undefined)
+          return Response.json({ error: "Legacy destination disabled" }, { status: 403 });
         if (request.method === "POST" && url.pathname === "/admin/run") {
           const scheduledFor = new Date().toISOString();
           const instance = await env.BATCH_WORKFLOW.create({
@@ -73,14 +77,18 @@ const worker = {
         }
         if (request.method === "GET" && url.pathname === "/admin/integrations") {
           const config = loadRuntimeConfig(env);
-          const notion = await inspectIntegration(() => inspectNotionSchema(env, config));
+          const writer = flowplanWriter(env);
+          const destination = writer
+            ? await inspectIntegration(() => inspectFlowplan(writer, localBatchSlot(new Date(), config.timezone).dateLabel))
+            : env.FLOWPLAN_PUBLISH !== undefined ? { ok: false, error: "Publishing disabled" }
+            : await inspectIntegration(() => inspectNotionSchema(env, config));
           const zoho = await inspectIntegration(() => inspectZohoConnection(env, config));
           const creativeWest = await inspectIntegration(() => inspectCreativeWestConnection(config, new Date()));
           const colossal = await inspectIntegration(() => inspectColossalConnection(config, new Date()));
           const hyperallergic = await inspectIntegration(() => inspectHyperallergicConnection(config, new Date()));
           const artworkArchive = await inspectIntegration(() => inspectArtworkArchiveConnection(env, config));
-          const ok = artworkArchive.ok && notion.ok && zoho.ok && creativeWest.ok && colossal.ok && hyperallergic.ok;
-          return Response.json({ ok, notion, zoho, creativeWest, colossal, hyperallergic, artworkArchive }, { status: ok ? 200 : 502 });
+          const ok = artworkArchive.ok && destination.ok && zoho.ok && creativeWest.ok && colossal.ok && hyperallergic.ok;
+          return Response.json({ ok, [writer ? "flowplan" : "notion"]: destination, zoho, creativeWest, colossal, hyperallergic, artworkArchive }, { status: ok ? 200 : 502 });
         }
         if (request.method === "GET" && url.pathname === "/admin/notion/review") {
           const config = loadRuntimeConfig(env);

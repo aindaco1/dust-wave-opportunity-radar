@@ -1,6 +1,6 @@
 # Private Flowplan write preview
 
-Run [the pure planner](../src/flowplan/preview.ts) locally with the current batch policy and read-only inputs. It has no delivery, HTTP, delete or database write path. The scheduled publisher remains unchanged.
+Run [the pure planner](../src/flowplan/preview.ts) locally with the current batch policy and read-only inputs. It has no delivery, HTTP, delete or database write path. The scheduled service uses the scoped writer below.
 
 1. Use the Flowplan fork's scoped snapshot reader to validate the pinned database, field and view IDs, pagination and stable versions. Provide the independently expected database ID and schema version. An empty or inconsistent snapshot stops the replay.
 2. Pass the Denver batch day and configured confidence threshold to `planFlowplan(snapshot, expected, day, threshold)`. Invoke the returned function once on the whole batch. Supply existing post-policy classifications, the source and a stable entity ID. Use the migration ledger for historical destinations. If an earlier publication has no mapped record, pass a destination with a null row ID. Never treat that as a new call.
@@ -33,8 +33,14 @@ Use the private verifier configuration. It binds a dedicated Cloudflare Workflow
 
 Seed only independently reviewed imported row IDs, versions and projection hashes with management set to `review`. Preserve the original ledger separately, mapping merged IDs to a single canonical destination. Rehearsal checks these pins against a fresh scoped inventory, counts queued messages without consuming them and evaluates held classifications without advancing them. An absent inventory or a changed pin fails the check. Use the separate authenticated history replay above to verify all publications, including omitted or merged entries. Never give a Workflow the private ledger, message bodies or source credentials.
 
-## Switching later
+## Production and rollback
 
-For a separately authorized cutover, stop the old publisher first. The main batch accepts `FLOWPLAN_PUBLISH=true` only with `NOTION_ENABLED=false` and the scoped settings above. The server must also approve publishing. Never bind a writer to the private verifier. A required setting missing or simultaneous publishers stop the run. Omitting the switch preserves the legacy configuration. This switch does not control the digest or member newsletter.
+Only one publisher may run. The main batch accepts `FLOWPLAN_PUBLISH=true` only with `NOTION_ENABLED=false` and the scoped settings above. The server must also approve publishing. Never bind a writer to the private verifier. A required setting missing or simultaneous publishers stop the run. Omitting the switch preserves the legacy configuration. This switch does not control the digest or member newsletter.
 
 Only freshly classified calls enter the new publisher. Use the canonical automation key as the stable identity. Imported matches stay read-only. Before marking a publication successful the batch re-reads Flowplan, verifies the server receipt and records the current version and baseline in D1. Ambiguous responses stay on hold for inspection. Do not replay the legacy queue against another provider.
+
+Use separate credentials for the read-only verifier and the scheduled writer. The authenticated integration check confirms the writer capability without publishing. When Flowplan is selected the legacy administrative endpoints are blocked. The existing review digest links to the Opportunities database and the original sources. A newly held call enters the digest once. Old reviews are never requeued automatically.
+
+An operator can invoke the production Workflow with trigger `verify-flowplan` and a UTC `scheduledFor` value. It checks access without pulling mail, claiming messages or changing records. Only with specific approval for one test, set `testDigest` to true once. This sends a labeled synthetic example to the configured digest recipient. Do not retry an ambiguous send.
+
+For rollback, stop new runs, let running instances settle and compare Flowplan receipts and the digest ledger with the last legacy run. Restore the prior Radar Worker version, bindings and schedule together. Restore the prior Flowplan service scope, leaving the additive D1 schema and historical links intact. Reconcile new calls by identity before resuming the old destination. Never replay a sent digest or dual publish.
