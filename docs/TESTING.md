@@ -53,7 +53,7 @@ fixes can be retained independently.
 
 The [October 27 repair](ACTIONS-REVIEW-2026-10-27.md) updates the full locked graph,
 raises the compatible `undici` floor to `^7.30.1`, and adds MIME header-budget
-regressions. [Wrangler 4.173.1](CONTRIBUTING.md#toolchain-updates) supersedes
+regressions. [Wrangler 4.177.0](CONTRIBUTING.md#toolchain-updates) supersedes
 that override with a direct Undici pin. The audit scope, severity threshold
 and coverage floors are unchanged.
 

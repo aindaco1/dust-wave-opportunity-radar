@@ -38,7 +38,7 @@ Dependabot updates dependency manifests and lockfiles, but does not refresh `wor
 Run `npm run security:audit` when reviewing dependency changes. It includes
 development, optional and peer dependencies and rejects moderate or higher
 advisories. An exact transitive override can block Dependabot security updates.
-Wrangler 4.173.1, Miniflare and Workers Utils now pin `undici` 8.13.1 directly.
+Wrangler 4.177.0, Miniflare and Workers Utils now pin `undici` 8.13.1 directly.
 The former `^7.30.1` override forced all three onto an older major version.
 Use `npm ls undici --all` to verify the resolved versions after a toolchain
 update and run the audit and local runtime tests before merging.
