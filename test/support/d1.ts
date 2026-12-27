@@ -20,7 +20,8 @@ export const testMigrationFiles = [
   "0007_add_hyperallergic_source.sql",
   "0008_add_artwork_archive_source.sql",
   "0009_add_newsletter.sql",
-  "0010_humanities.sql"
+  "0010_humanities.sql",
+  "0011_opportunity_destinations.sql"
 ] as const;
 
 export function applyTestMigrations(sqlite: DatabaseSync, migrations: readonly string[] = testMigrationFiles): void {
