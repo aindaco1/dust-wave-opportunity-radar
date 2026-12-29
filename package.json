@@ -37,7 +37,7 @@
     "@dustwave/worker-core": "file:shared/dust-wave-platform/packages/worker-core",
     "fflate": "^0.8.4",
     "htmlparser2": "12.0.0",
-    "postal-mime": "^4.2.1",
+    "postal-mime": "^4.3.0",
     "saxes": "6.0.0",
     "unpdf": "^3.1.0",
     "zod": "^4.6.7"
